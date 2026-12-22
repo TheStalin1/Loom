@@ -25,6 +25,19 @@ final class DropTests: XCTestCase {
         XCTAssertTrue(owner.offers.isEmpty)
     }
 
+    func testLocalhostFileURLsKeepTheirDrivePaths() throws {
+        let paths = [
+            ("file://localhost/C:/folder/my%20file.txt", #"C:\folder\my file.txt"#),
+            ("file://LOCALHOST/d:/", #"d:\"#),
+            ("file://localhost/share/a", #"\\localhost\share\a"#),
+            ("file://server/share/a", #"\\server\share\a"#)
+        ]
+        let board = Clipboard(FakeOwner())
+        let decoded = try paths.map { try XCTUnwrap(WindowsFormat.path(XCTUnwrap(URL(string: $0.0)))) }
+        XCTAssertTrue(board.copyPaths(decoded))
+        XCTAssertEqual(board.paths, paths.map { $0.1 })
+    }
+
     func testDropOrderAndCorruptLists() throws {
         let owner = FakeOwner()
         let board = Clipboard(owner)
