@@ -51,6 +51,25 @@ final class SVGTests: XCTestCase {
         XCTAssertEqual(c.transform(c.nodes[3].transform), CGAffineTransform(scaleX: 2, y: 2))
     }
 
+    func testUsePreservesTheReferencedSVGViewportPlacement() throws {
+        for transform in ["transform='translate(6 7)'", "style='transform: matrix(1, 0, 0, 1, 6, 7)'"] {
+            let (c, _) = try vector("""
+            <svg viewBox="0 0 100 80">
+              <svg id="tile" x="10%" y="5" width="10" height="10" viewBox="0 0 5 5" \(transform)>
+                <rect width="5" height="5"/>
+              </svg>
+              <use href="#tile" x="3" y="4"/>
+              <use href="#tile" width="20" height="20"/>
+            </svg>
+            """)
+            XCTAssertEqual(c.nodes.map { c.transform($0.transform) }, [
+                CGAffineTransform(a: 2, b: 0, c: 0, d: 2, tx: 16, ty: 12),
+                CGAffineTransform(a: 2, b: 0, c: 0, d: 2, tx: 19, ty: 16),
+                CGAffineTransform(a: 4, b: 0, c: 0, d: 4, tx: 16, ty: 12),
+            ], transform)
+        }
+    }
+
     func testZeroSizedNestedViewportsSuppressOnlyTheirOwnContents() throws {
         let (c, _) = try vector("""
         <svg viewBox="0 0 48 48">
