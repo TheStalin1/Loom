@@ -87,13 +87,15 @@ public enum MetalGlassPathSDF {
                 guard let a = at else { continue }
                 drawn = usable(b + c) && curve(bend(a, b, c) / 4) { t in
                     let u = 1 - t
-                    return [0, 1].map { u * u * a[$0] + 2 * u * t * b[$0] + t * t * c[$0] }
+                    let wa = u * u, wb = 2 * u * t, wc = t * t
+                    return [0, 1].map { wa * a[$0] + wb * b[$0] + wc * c[$0] }
                 }
             case let .cubic(b, c, d):
                 guard let a = at else { continue }
                 drawn = usable(b + c + d) && curve(max(bend(a, b, c), bend(b, c, d)) * 0.75) { t in
                     let u = 1 - t
-                    return [0, 1].map { u * u * u * a[$0] + 3 * u * u * t * b[$0] + 3 * u * t * t * c[$0] + t * t * t * d[$0] }
+                    let wa = u * u * u, wb = 3 * u * u * t, wc = 3 * u * t * t, wd = t * t * t
+                    return [0, 1].map { wa * a[$0] + wb * b[$0] + wc * c[$0] + wd * d[$0] }
                 }
             case .close:
                 if at != nil { drawn = line(to: start) }
