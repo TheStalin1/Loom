@@ -16,8 +16,12 @@ extension WindowsFormat {
             let parts = path.dropFirst(2).split(separator: "\\", maxSplits: 2, omittingEmptySubsequences: false)
             return parts.count >= 2 && !parts[0].isEmpty && !parts[1].isEmpty && parts[0] != "." && parts[0] != "?"
         }
+        return hasDriveRoot(path[...], separator: 92)
+    }
+
+    private static func hasDriveRoot(_ path: Substring, separator: UInt8) -> Bool {
         let prefix = Array(path.utf8.prefix(3))
-        return prefix.count == 3 && (65...90).contains(prefix[0] & 0xdf) && prefix[1] == 58 && prefix[2] == 92
+        return prefix.count == 3 && (65...90).contains(prefix[0] & 0xdf) && prefix[1] == 58 && prefix[2] == separator
     }
 
     static func drop(_ paths: [String]) -> [UInt8]? {
@@ -80,7 +84,8 @@ extension WindowsFormat {
               !parts.percentEncodedPath.lowercased().contains("%2f"),
               !parts.percentEncodedPath.lowercased().contains("%5c") else { return nil }
         var path = parts.path
-        if let host = parts.host, !host.isEmpty {
+        if let host = parts.host, !host.isEmpty,
+           !(host.lowercased() == "localhost" && path.hasPrefix("/") && hasDriveRoot(path.dropFirst(), separator: 47)) {
             path = "//" + host + path
         } else if path.hasPrefix("/"), !path.hasPrefix("//") {
             path.removeFirst()
