@@ -411,8 +411,12 @@ impl Block {
             let Some(layout) = &s.layout else { continue };
             let mut from = 0;
             for (end, style) in &s.styles {
-                let (a, b) = (s.offset(from), if *end >= s.len.max(1) { s.width } else { s.offset(*end) });
+                let start = from;
                 from = *end;
+                if style.background.a <= 0. && !style.underline && !style.strike {
+                    continue;
+                }
+                let (a, b) = (s.offset(start), if *end >= s.len.max(1) { s.width } else { s.offset(*end) });
                 let left = px(x + (s.x + a.min(b)) * scale);
                 let width = px((b - a).abs() * scale);
                 let color = ink.unwrap_or(style.color).opacity(opacity);
@@ -775,24 +779,26 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "capture"))]
-mod painted_emoji_tests {
+mod painted_text_tests {
     use super::*;
     use gpui::{AppContext, Context, HeadlessAppContext, IntoElement, Render, Styled, canvas};
     use std::ffi::CStr;
 
     struct Label {
-        text: &'static CStr,
-        color: u32,
+        spans: Vec<(&'static CStr, u32, u32, u32)>,
         opacity: f32,
     }
 
     impl Render for Label {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let Label { text, color, opacity } = *self;
+            let spans = self.spans.clone();
+            let opacity = self.opacity;
             let paint = move |_, _, window: &mut Window, _: &mut gpui::App| {
                 install(window.text_system().clone());
                 loom_text_begin();
-                loom_text_span(text.into(), c".SystemUIFont".into(), 20., 400., 0, color, 0, 0.);
+                for &(text, flags, color, background) in &spans {
+                    loom_text_span(text.into(), c".SystemUIFont".into(), 20., 400., flags, color, background, 0.);
+                }
                 let id = loom_text_end(80., 1, 0, 0.);
                 if let Some(block) = block(id) {
                     block.paint(0, 4., 28., 1., opacity, None, window);
@@ -803,13 +809,13 @@ mod painted_emoji_tests {
         }
     }
 
-    fn pixels(text: &'static CStr, color: u32, opacity: f32) -> Vec<u8> {
+    fn pixels(spans: Vec<(&'static CStr, u32, u32, u32)>, opacity: f32) -> Vec<u8> {
         let mut cx = HeadlessAppContext::with_platform(
             gpui_platform::current_text_system(),
             Arc::new(()),
             gpui_platform::current_headless_renderer,
         );
-        let label = Label { text, color, opacity };
+        let label = Label { spans, opacity };
         let window = cx.open_window(size(px(80.), px(40.)), |_, cx| cx.new(|_| label)).unwrap();
         cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
         cx.capture_screenshot(window.into()).unwrap().into_bytes()
@@ -817,9 +823,21 @@ mod painted_emoji_tests {
 
     #[test]
     fn transparent_emoji_are_not_painted() {
-        let blank = pixels(c" ", 0xff, 1.);
-        assert_ne!(pixels(c"👋", 0xff, 1.), blank);
-        let hidden = [pixels(c"👋", 0, 1.), pixels(c"👋", 0xff, 0.)];
+        let paint = |text, color, opacity| pixels(vec![(text, 0, color, 0)], opacity);
+        let blank = paint(c" ", 0xff, 1.);
+        assert_ne!(paint(c"👋", 0xff, 1.), blank);
+        let hidden = [paint(c"👋", 0, 1.), paint(c"👋", 0xff, 0.)];
         assert_eq!(hidden.map(|shown| shown != blank), [false, false]);
+    }
+
+    #[test]
+    fn decorations_start_after_a_plain_span() {
+        let paint = |prefix, flags, background| pixels(vec![(c"AB", prefix, 0, 0), (c"CD", flags, 0xffffffff, background)], 1.);
+        let plain = paint(0, 0, 0);
+        for (flags, background) in [(2, 0), (4, 0), (0, 0xff7700ff)] {
+            let decorated = paint(0, flags, background);
+            assert!(decorated != plain, "invisible decoration: flags {flags}, background {background}");
+            assert!(decorated == paint(2, flags, background), "wrong span: flags {flags}, background {background}");
+        }
     }
 }
