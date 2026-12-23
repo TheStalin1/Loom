@@ -1,0 +1,1047 @@
+diff --git a/Sources/LoomAudio/Portable/AudioEngine.swift b/Sources/LoomAudio/Portable/AudioEngine.swift
+index ed384d0968c76e56dceefb719f5101277898681e..611313c834a051ad267a0fd81a322f46209b5527 100644
+--- a/Sources/LoomAudio/Portable/AudioEngine.swift
++++ b/Sources/LoomAudio/Portable/AudioEngine.swift
+@@ -41,7 +41,9 @@ public final class LoomAudioEngine {
+         noteIdle()
+     }
+ 
+-    private var isNeeded: Bool { members.values.contains { $0.session?.needsOutput == true } }
++    private var isNeeded: Bool {
++        (driver as? LoomAudioMixer)?.hasPCMOutputs == true || members.values.contains { $0.session?.needsOutput == true }
++    }
+ 
+     func addService(_ owner: AnyObject, _ service: @escaping () -> Void) {
+         guard offline else { return }
+diff --git a/Sources/LoomAudio/Portable/AudioMixer.swift b/Sources/LoomAudio/Portable/AudioMixer.swift
+index 500723a753aa36b43da32f433ea611572f1d6c72..b26aa0f9b4cffb38c4b2d06711ef08188359f91c 100644
+--- a/Sources/LoomAudio/Portable/AudioMixer.swift
++++ b/Sources/LoomAudio/Portable/AudioMixer.swift
+@@ -23,6 +23,21 @@ public final class LoomAudioMixer: LoomAudioDriver {
+     private var device: LoomAudioDevice?
+     private let lock = NSLock()
+     private var graphs: [LoomAudioMixerGraph] = []
++    private struct PCMMember { weak var output: LoomAudioPCMOutput? }
++    private var pcm: [PCMMember] = []
++
++    var hasPCMOutputs: Bool { locked { pcm.contains { $0.output != nil } } }
++
++    func addPCM(_ output: LoomAudioPCMOutput) {
++        locked {
++            pcm.removeAll { $0.output == nil }
++            if !pcm.contains(where: { $0.output === output }) { pcm.append(PCMMember(output: output)) }
++        }
++    }
++
++    func removePCM(_ output: LoomAudioPCMOutput) {
++        locked { pcm.removeAll { $0.output == nil || $0.output === output } }
++    }
+ 
+     init(offline: Bool) {
+         self.offline = offline
+@@ -62,14 +77,18 @@ public final class LoomAudioMixer: LoomAudioDriver {
+     public func deviceLost() {
+         isRunning = false
+         device = nil
++        let streams = locked { pcm.compactMap(\.output) }
++        for stream in streams { stream.deviceWasLost() }
+         reconfigured?()
+     }
+ 
+     public func render(into output: inout [Float]) {
+-        lock.lock()
+-        defer { lock.unlock() }
+-        for index in output.indices { output[index] = 0 }
+-        for graph in graphs { graph.mix(into: &output) }
++        let streams = locked {
++            for index in output.indices { output[index] = 0 }
++            for graph in graphs { graph.mix(into: &output) }
++            return pcm.compactMap(\.output)
++        }
++        for stream in streams { stream.mix(into: &output) }
+         for index in output.indices { output[index] = min(1, max(-1, output[index])) }
+     }
+ 
+diff --git a/Sources/LoomAudio/Portable/AudioPCMOutput.swift b/Sources/LoomAudio/Portable/AudioPCMOutput.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..030cdaf51729b54dd66d173a5b32602694bf568f
+--- /dev/null
++++ b/Sources/LoomAudio/Portable/AudioPCMOutput.swift
+@@ -0,0 +1,237 @@
++import Foundation
++
++extension LoomAudioEngine {
++    public func makePCMOutput(sampleRate: Int, channels: Int, speed: Double = 1, gain: Float = 1,
++                              render: @escaping (inout [UInt8], Int) -> Int,
++                              deviceLost: (() -> Void)? = nil) -> LoomAudioPCMOutput? {
++        guard let mixer = driver as? LoomAudioMixer, (8000...192000).contains(sampleRate),
++              (1...2).contains(channels), LoomAudioPCMOutput.validSpeed(speed), gain.isFinite else { return nil }
++        return LoomAudioPCMOutput(engine: self, mixer: mixer, sampleRate: sampleRate,
++                                  channels: channels, speed: speed, gain: gain,
++                                  render: render, deviceLost: deviceLost)
++    }
++}
++
++public final class LoomAudioPCMOutput {
++    public let sampleRate: Int
++    public let channels: Int
++
++    private struct State {
++        var active = false
++        var closed = false
++        var generation: UInt64 = 0
++        var sourceEpoch: UInt64 = 0
++        var runID: UInt64 = 0
++        var suspended = false
++        var seconds = 0.0
++        var speed: Double
++        var gain: Float
++        var source: ((inout [UInt8], Int) -> Int)?
++        var lost: (() -> Void)?
++    }
++
++    private let engine: LoomAudioEngine
++    private let mixer: LoomAudioMixer
++    private let stateLock = NSLock()
++    private let renderLock = NSLock()
++    private var state: State
++    private let byteCapacity: Int
++    private var bytes: [UInt8]
++    private var pending: [SIMD2<Float>] = []
++    private var playback: PCMTimeStretch
++    private var seenEpoch: UInt64?
++    private var block = [SIMD2<Float>](repeating: .zero, count: LoomAudioMixer.blockFrames)
++
++    fileprivate init(engine: LoomAudioEngine, mixer: LoomAudioMixer, sampleRate: Int, channels: Int,
++                     speed: Double, gain: Float, render: @escaping (inout [UInt8], Int) -> Int,
++                     deviceLost: (() -> Void)?) {
++        self.engine = engine
++        self.mixer = mixer
++        self.sampleRate = sampleRate
++        self.channels = channels
++        state = State(speed: speed, gain: min(1, max(0, gain)), source: render, lost: deviceLost)
++        playback = PCMTimeStretch(sampleRate: sampleRate)
++        let maximum = Int(ceil(Double(sampleRate) / LoomAudioEngine.sampleRate * 4 * Double(LoomAudioMixer.blockFrames))) + 2
++        byteCapacity = maximum * channels * 2
++        bytes = [UInt8](repeating: 0, count: byteCapacity)
++        pending.reserveCapacity(maximum + sampleRate / 6)
++    }
++
++    deinit {
++        noteIdle()
++    }
++
++    private func noteIdle() {
++        if !engine.offline {
++            DispatchQueue.global().async { [engine] in
++                LoomAudioTimers.shared.main { engine.noteIdle() }
++            }
++        }
++    }
++
++    fileprivate static func validSpeed(_ speed: Double) -> Bool { speed.isFinite && (0.2...4).contains(speed) }
++
++    private func locked<T>(_ body: () -> T) -> T {
++        stateLock.lock()
++        defer { stateLock.unlock() }
++        return body()
++    }
++
++    public var isRunning: Bool { locked { state.active } }
++
++    public var renderedSeconds: Double { locked { state.seconds } }
++
++    @discardableResult
++    public func start() -> Bool {
++        let run = locked { () -> UInt64? in
++            guard !state.closed else { return nil }
++            if !state.active {
++                state.active = true
++                state.suspended = false
++                state.runID &+= 1
++                state.generation &+= 1
++                mixer.addPCM(self)
++            }
++            return state.runID
++        }
++        guard let run else { return false }
++        let started = engine.ensureRunning()
++        let accepted = locked {
++            guard state.active, state.runID == run else { return false }
++            if !started { deactivate() }
++            return started
++        }
++        if !accepted { noteIdle() }
++        return accepted
++    }
++
++    private func deactivate() {
++        if state.active {
++            state.active = false
++            state.runID &+= 1
++            state.generation &+= 1
++            mixer.removePCM(self)
++        }
++    }
++
++    public func stop() {
++        locked { deactivate() }
++        noteIdle()
++    }
++
++    public func close() {
++        let callbacks = locked {
++            let callbacks = (state.source, state.lost)
++            state.source = nil
++            state.lost = nil
++            state.closed = true
++            deactivate()
++            return callbacks
++        }
++        noteIdle()
++        withExtendedLifetime(callbacks) {}
++    }
++
++    @discardableResult
++    public func reset(at seconds: Double) -> Bool {
++        guard seconds.isFinite, seconds >= 0 else { return false }
++        return locked {
++            guard !state.closed else { return false }
++            state.seconds = seconds
++            state.sourceEpoch &+= 1
++            state.generation &+= 1
++            return true
++        }
++    }
++
++    @discardableResult
++    public func reset(at seconds: Double, reposition: () -> Void) -> Bool {
++        renderLock.lock()
++        defer { renderLock.unlock() }
++        guard reset(at: seconds) else { return false }
++        reposition()
++        return true
++    }
++
++    public func setSpeed(_ speed: Double) {
++        guard Self.validSpeed(speed) else { return }
++        locked { state.speed = speed }
++    }
++
++    public func setVolume(_ gain: Float) {
++        guard gain.isFinite else { return }
++        locked { state.gain = min(1, max(0, gain)) }
++    }
++
++    func deviceWasLost() {
++        let loss = locked { () -> (UInt64, (() -> Void)?)? in
++            guard state.active else { return nil }
++            state.suspended = true
++            state.sourceEpoch &+= 1
++            state.generation &+= 1
++            return (state.runID, state.lost)
++        }
++        guard let (run, callback) = loss else { return }
++        renderLock.lock()
++        renderLock.unlock()
++        if locked({ state.active && state.runID == run }) { callback?() }
++        locked {
++            if state.runID == run { state.suspended = false }
++        }
++    }
++
++    func mix(into output: inout [Float]) {
++        renderLock.lock()
++        defer { renderLock.unlock() }
++        let frames = output.count / 2
++        var start = 0
++        while start < frames {
++            let snapshot = locked { state }
++            guard snapshot.active, !snapshot.suspended, let source = snapshot.source else { return }
++            if seenEpoch != snapshot.sourceEpoch {
++                seenEpoch = snapshot.sourceEpoch
++                pending.removeAll(keepingCapacity: true)
++                playback.reset()
++            }
++            let count = min(LoomAudioMixer.blockFrames, frames - start)
++            let needed = playback.inputNeeded(for: count, speed: snapshot.speed)
++            if pending.count < needed { pull(needed - pending.count, source: source) }
++            var candidate = playback
++            let made = candidate.render(pending, into: &block, frames: count, speed: snapshot.speed)
++
++            let accepted = locked {
++                guard state.active, !state.suspended, state.generation == snapshot.generation else { return false }
++                for i in 0..<made {
++                    let sample = block[i] * snapshot.gain
++                    let j = (start + i) * 2
++                    output[j] += sample.x
++                    output[j + 1] += sample.y
++                }
++                state.seconds += Double(made) * snapshot.speed / LoomAudioEngine.sampleRate
++                return true
++            }
++            if !accepted { return }
++            playback = candidate
++            playback.discardConsumed(from: &pending)
++            start += count
++        }
++    }
++
++    private func pull(_ frames: Int, source: (inout [UInt8], Int) -> Int) {
++        let stride = channels * 2
++        let requested = frames * stride
++        guard requested <= byteCapacity else { return }
++        defer {
++            if bytes.count != byteCapacity { bytes = [UInt8](repeating: 0, count: byteCapacity) }
++        }
++        let written = source(&bytes, requested)
++        guard written >= 0, written <= requested, written <= bytes.count, written % stride == 0 else { return }
++        func sample(_ at: Int) -> Float {
++            Float(Int16(bitPattern: UInt16(bytes[at]) | UInt16(bytes[at + 1]) << 8)) / 32768
++        }
++        for i in Swift.stride(from: 0, to: written, by: stride) {
++            let left = sample(i)
++            pending.append(SIMD2(left, channels == 1 ? left : sample(i + 2)))
++        }
++    }
++}
+diff --git a/Sources/LoomAudio/Portable/PCMTimeStretch.swift b/Sources/LoomAudio/Portable/PCMTimeStretch.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..02ee97a2776bd4e78f8622622b41472ba476d122
+--- /dev/null
++++ b/Sources/LoomAudio/Portable/PCMTimeStretch.swift
+@@ -0,0 +1,142 @@
++import Foundation
++
++struct PCMTimeStretch {
++    private let ratio: Double
++    private let search: Int
++    private let comparisonStride: Int
++    private let hop = 960
++    private let overlap = 480
++    private var position = 0.0
++    private var head = 0.0
++    private var previous = 0.0
++    private var phase = 0
++    private var length = 0
++    private var fade = 0
++    private var rate = 1.0
++
++    init(sampleRate: Int) {
++        ratio = Double(sampleRate) / LoomAudioEngine.sampleRate
++        search = max(1, sampleRate / 200)
++        comparisonStride = max(1, sampleRate / 12000)
++    }
++
++    mutating func reset() {
++        position = 0
++        head = 0
++        previous = 0
++        phase = 0
++        length = 0
++        fade = 0
++        rate = 1
++    }
++
++    private func snap(_ value: Double) -> Double {
++        let nearest = value.rounded()
++        return abs(value - nearest) < 1e-9 ? nearest : value
++    }
++
++    func inputNeeded(for frames: Int, speed: Double) -> Int {
++        Int(ceil(snap(position + Double(frames) * ratio * speed)))
++    }
++
++    private var directPosition: Double { ratio < 1 ? max(0, position - 1) : position }
++
++    private func sample(_ input: [SIMD2<Float>], at cursor: Double) -> SIMD2<Float>? {
++        let i = Int(cursor)
++        guard i >= 0, i < input.count else { return nil }
++        let part = Float(cursor - Double(i))
++        if part == 0 { return input[i] }
++        guard i + 1 < input.count else { return nil }
++        return input[i] + (input[i + 1] - input[i]) * part
++    }
++
++    private func matchedStart(_ input: [SIMD2<Float>], latest: Int) -> Int {
++        let high = max(0, min(latest, input.count))
++        let low = max(0, high - 2 * search)
++        let center = (low + high) / 2
++        let reference = min(input.count, max(0, Int(head)))
++        let n = min(Int(Double(overlap) * ratio), reference, low)
++        guard n > comparisonStride, low < high else { return center }
++
++        func score(_ at: Int) -> Float {
++            var product = SIMD2<Float>.zero
++            var energy = SIMD2<Float>.zero
++            for lag in stride(from: 1, through: n, by: comparisonStride) {
++                let a = input[reference - lag], b = input[at - lag]
++                product += a * b
++                energy += a * a + b * b
++            }
++            let similarity = 2 * (product.x + product.y) / max(1e-12, energy.x + energy.y)
++            return similarity - 0.001 * Float(abs(at - center)) / Float(search)
++        }
++
++        var best = center
++        var bestScore = score(best)
++        for i in stride(from: low, through: high, by: comparisonStride) {
++            let value = score(i)
++            if value > bestScore { best = i; bestScore = value }
++        }
++        let coarse = best
++        for i in max(low, coarse - comparisonStride)...min(high, coarse + comparisonStride) {
++            let value = score(i)
++            if value > bestScore { best = i; bestScore = value }
++        }
++        return best
++    }
++
++    private mutating func beginGrain(_ input: [SIMD2<Float>], speed: Double) {
++        let growth = ratio * max(0, 1 - speed)
++        let budget = growth > 0 ? min(Double(hop + overlap), position / growth) : Double(hop + overlap)
++        length = max(1, min(hop, Int(budget * Double(hop) / Double(hop + overlap))))
++        fade = min(overlap, length)
++        if growth > 0 { fade = Int(max(0, min(Double(fade), (position - head) / growth))) }
++        previous = head
++        if speed == 1 {
++            head = position
++        } else {
++            let latest = Int(floor(position - Double(length + min(length, overlap)) * growth))
++            head = Double(matchedStart(input, latest: latest))
++        }
++        phase = 0
++        rate = speed
++    }
++
++    mutating func render(_ input: [SIMD2<Float>], into block: inout [SIMD2<Float>],
++                         frames: Int, speed: Double) -> Int {
++        var made = 0
++        while made < frames {
++            let next = snap(position + ratio * speed)
++            guard next <= Double(input.count) else { break }
++            if speed != rate || (speed != 1 && phase == length) { beginGrain(input, speed: speed) }
++            if speed == 1 && phase >= fade {
++                guard let value = sample(input, at: directPosition) else { break }
++                block[made] = value
++                head = next
++            } else {
++                let at = speed == 1 ? directPosition : max(0, head - 1)
++                guard var value = sample(input, at: at) else { break }
++                if phase < fade, let old = sample(input, at: max(0, previous - 1)) {
++                    value = old + (value - old) * (Float(phase + 1) / Float(fade))
++                    previous = snap(previous + ratio)
++                }
++                block[made] = value
++                head = snap(head + ratio)
++                phase += 1
++            }
++            position = next
++            made += 1
++        }
++        return made
++    }
++
++    mutating func discardConsumed(from input: inout [SIMD2<Float>]) {
++        let history = Double(hop + 3 * overlap) * ratio + Double(2 * search + 4)
++        let oldest = min(position - history, head - Double(overlap) * ratio - 2, phase < fade ? previous - 2 : head)
++        let n = min(input.count, max(0, Int(floor(oldest))))
++        guard n > 0 else { return }
++        input.removeFirst(n)
++        position -= Double(n)
++        head -= Double(n)
++        if phase < fade { previous -= Double(n) }
++    }
++}
+diff --git a/Tests/LoomAudioMixerTests/PCMOutputTests.swift b/Tests/LoomAudioMixerTests/PCMOutputTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f630da175fa168947a63a7cbca260ecf1475555
+--- /dev/null
++++ b/Tests/LoomAudioMixerTests/PCMOutputTests.swift
+@@ -0,0 +1,569 @@
++import Foundation
++@testable import LoomAudio
++import XCTest
++
++final class PCMOutputTests: XCTestCase {
++    private final class Source {
++        let channels: Int
++        let value: (Int, Int) -> Int16
++        var cursor = 0
++        var frames = 100_000
++        var pulls = 0
++
++        init(channels: Int, value: @escaping (Int, Int) -> Int16) {
++            self.channels = channels
++            self.value = value
++        }
++
++        func read(_ bytes: inout [UInt8], _ requested: Int) -> Int {
++            pulls += 1
++            XCTAssertGreaterThanOrEqual(requested, 0)
++            XCTAssertLessThanOrEqual(requested, bytes.count)
++            let n = min(max(0, frames - cursor), max(0, min(requested, bytes.count)) / (channels * 2))
++            for i in 0..<n {
++                for c in 0..<channels {
++                    let bits = UInt16(bitPattern: value(cursor + i, c))
++                    bytes[(i * channels + c) * 2] = UInt8(truncatingIfNeeded: bits)
++                    bytes[(i * channels + c) * 2 + 1] = UInt8(bits >> 8)
++                }
++            }
++            cursor += n
++            return n * channels * 2
++        }
++    }
++
++    private func rig() -> (LoomAudioEngine, LoomAudioMixer) {
++        let mixer = LoomAudioMixer(offline: true)
++        return (LoomAudioEngine(offline: true, driver: mixer), mixer)
++    }
++
++    private func read(_ rig: (LoomAudioEngine, LoomAudioMixer), _ sizes: [Int]) -> [Float] {
++        var result: [Float] = []
++        for size in sizes {
++            XCTAssertTrue(rig.0.pump(frames: size))
++            result += rig.1.rendered
++        }
++        return result
++    }
++
++    func testMonoStereoAndSignedLittleEndian() throws {
++        for channels in 1...2 {
++            let rig = rig()
++            let source = Source(channels: channels) { _, c in c == 0 ? -16384 : 8192 }
++            let output = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: channels, render: source.read))
++            defer { output.close() }
++            XCTAssertEqual(read(rig, [8]), Array(repeating: 0, count: 16))
++            XCTAssertEqual(source.pulls, 0)
++            XCTAssertTrue(output.start())
++            let expected: [Float] = Array(repeating: [-0.5, channels == 1 ? -0.5 : 0.25], count: 8).flatMap { $0 }
++            XCTAssertEqual(read(rig, [1, 3, 4]), expected)
++            XCTAssertEqual(source.cursor, 8)
++            XCTAssertEqual(output.renderedSeconds, 8.0 / 48000, accuracy: 1e-9)
++        }
++    }
++
++    func testSourceRatesAndSplitBlocksGiveSameSequence() throws {
++        for rate in [8000, 22050, 44100, 48000, 96000, 192000] {
++            func play(_ sizes: [Int]) throws -> ([Float], Double) {
++                let rig = rig()
++                let source = Source(channels: 2) { i, c in Int16(((i * 17 + c * 1001) % 20001) - 10000) }
++                let output = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: rate, channels: 2, render: source.read))
++                defer { output.close() }
++                XCTAssertTrue(output.start())
++                return (read(rig, sizes), output.renderedSeconds)
++            }
++            let (a, timeA) = try play([1024, 1024])
++            let (b, timeB) = try play([1, 3, 480, 511, 512, 541])
++            XCTAssertEqual(a.count, b.count)
++            for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 1e-6) }
++            XCTAssertEqual(timeA, timeB, accuracy: 1e-9)
++            XCTAssertEqual(timeA, 2048.0 / 48000, accuracy: 1e-9)
++        }
++    }
++
++    func testPartialPullUnderrunAndStopNeverAdvanceSourceTime() throws {
++        let rig = rig()
++        let source = Source(channels: 1) { _, _ in 16384 }
++        source.frames = 0
++        let output = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, render: source.read))
++        defer { output.close() }
++        XCTAssertTrue(output.start())
++        XCTAssertEqual(read(rig, [64]), Array(repeating: 0, count: 128))
++        XCTAssertEqual(output.renderedSeconds, 0)
++        source.frames = 16
++        XCTAssertEqual(read(rig, [32]), Array(repeating: 0.5, count: 32) + Array(repeating: 0, count: 32))
++        XCTAssertEqual(output.renderedSeconds, 16.0 / 48000, accuracy: 1e-9)
++        output.stop()
++        XCTAssertFalse(output.isRunning)
++        let cursor = output.renderedSeconds, pulls = source.pulls
++        XCTAssertEqual(read(rig, [64]), Array(repeating: 0, count: 128))
++        XCTAssertEqual(output.renderedSeconds, cursor)
++        XCTAssertEqual(source.pulls, pulls)
++        output.close()
++        output.close()
++        XCTAssertFalse(output.start())
++    }
++
++    func testInvalidConfigurationAndMalformedSourceDoNotAdvance() throws {
++        let rig = rig()
++        let source = Source(channels: 1) { _, _ in 0 }
++        for rate in [-1, 0, 7999, 192001, Int.max] {
++            XCTAssertNil(rig.0.makePCMOutput(sampleRate: rate, channels: 1, render: source.read))
++        }
++        for channels in [-1, 0, 3, Int.max] {
++            XCTAssertNil(rig.0.makePCMOutput(sampleRate: 48000, channels: channels, render: source.read))
++        }
++        for speed in [Double.nan, .infinity, 0, 0.19, 4.01] {
++            XCTAssertNil(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, speed: speed, render: source.read))
++        }
++        XCTAssertNil(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, gain: .nan, render: source.read))
++        XCTAssertEqual(source.pulls, 0)
++        for result in [-1, 1, Int.max] {
++            let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, render: { bytes, _ in
++                bytes[0] = 127
++                return result
++            }))
++            XCTAssertTrue(out.start())
++            XCTAssertEqual(read(rig, [16]), Array(repeating: 0, count: 32))
++            XCTAssertEqual(out.renderedSeconds, 0)
++            out.close()
++        }
++        let shortStorage = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, render: { bytes, count in
++            bytes.removeAll()
++            return count
++        }))
++        defer { shortStorage.close() }
++        XCTAssertTrue(shortStorage.start())
++        XCTAssertEqual(read(rig, [16]), Array(repeating: 0, count: 32))
++        XCTAssertEqual(shortStorage.renderedSeconds, 0)
++    }
++
++    func testSpeedAndGainAdvanceSourceNotOutputFrameCount() throws {
++        let rig = rig()
++        let source = Source(channels: 1) { _, _ in 8192 }
++        let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, render: source.read))
++        defer { out.close() }
++        XCTAssertTrue(out.start())
++        for speed in [0.5, 1, 2] {
++            out.setSpeed(speed)
++            out.setVolume(0.5)
++            let before = out.renderedSeconds
++            XCTAssertEqual(read(rig, [480]), Array(repeating: 0.125, count: 960))
++            XCTAssertEqual(out.renderedSeconds - before, 480 * speed / 48000, accuracy: 1e-9)
++        }
++    }
++
++    func testResetInvalidatesBufferedSourceAndReanchorsTime() throws {
++        let rig = rig()
++        let source = Source(channels: 1) { frame, _ in frame < 10000 ? 16384 : -8192 }
++        let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 44100, channels: 1, render: source.read))
++        defer { out.close() }
++        XCTAssertTrue(out.start())
++        XCTAssertEqual(read(rig, [17]), Array(repeating: 0.5, count: 34))
++        source.cursor = 10000
++        XCTAssertTrue(out.reset(at: 10000.0 / 44100))
++        XCTAssertEqual(out.renderedSeconds, 10000.0 / 44100, accuracy: 1e-9)
++        XCTAssertEqual(read(rig, [17]), Array(repeating: -0.25, count: 34))
++        XCTAssertEqual(out.renderedSeconds, 10000.0 / 44100 + 17.0 / 48000, accuracy: 1e-9)
++        out.stop()
++        source.cursor = 0
++        XCTAssertTrue(out.reset(at: 0))
++        XCTAssertTrue(out.start())
++        XCTAssertEqual(read(rig, [17]), Array(repeating: 0.5, count: 34))
++    }
++
++    func testTwoOutputsAndAnExistingClipRemainIndependent() throws {
++        let rig = rig()
++        let session = LoomAudioSession(engine: rig.0)
++        defer { session.close() }
++        XCTAssertTrue(session.play(.mono(name: "clip", samples: Array(repeating: 0.25, count: 4096))))
++        let a = Source(channels: 1) { _, _ in 8192 }
++        let b = Source(channels: 1) { _, _ in 16384 }
++        let first = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, render: a.read))
++        let second = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, render: b.read))
++        defer { first.close(); second.close() }
++        XCTAssertTrue(first.start())
++        XCTAssertTrue(second.start())
++        XCTAssertEqual(read(rig, [16]), Array(repeating: 1, count: 32))
++        first.close()
++        XCTAssertEqual(read(rig, [16]), Array(repeating: 0.75, count: 32))
++        second.close()
++        XCTAssertEqual(read(rig, [16]), Array(repeating: 0.25, count: 32))
++    }
++
++    func testResetDuringPullDiscardsOldGeneration() throws {
++        let rig = rig()
++        var out: LoomAudioPCMOutput?
++        var shouldReset = true
++        let source = Source(channels: 1) { _, _ in 8192 }
++        out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, render: { bytes, count in
++            if shouldReset {
++                shouldReset = false
++                XCTAssertTrue(out?.reset(at: 10) == true)
++            }
++            return source.read(&bytes, count)
++        }))
++        defer { out?.close(); out = nil }
++        XCTAssertTrue(out?.start() == true)
++        XCTAssertEqual(read(rig, [32]), Array(repeating: 0, count: 64))
++        XCTAssertEqual(out?.renderedSeconds, 10)
++        XCTAssertEqual(read(rig, [32]), Array(repeating: 0.25, count: 64))
++    }
++
++    func testStopDuringPullDiscardsOldGenerationWithoutDeadlock() throws {
++        let rig = rig()
++        var out: LoomAudioPCMOutput?
++        var shouldStop = true
++        let source = Source(channels: 1) { _, _ in 8192 }
++        out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, render: { bytes, count in
++            if shouldStop { shouldStop = false; out?.stop() }
++            return source.read(&bytes, count)
++        }))
++        defer { out?.close(); out = nil }
++        XCTAssertTrue(out?.start() == true)
++        XCTAssertEqual(read(rig, [32]), Array(repeating: 0, count: 64))
++        XCTAssertFalse(out?.isRunning == true)
++        XCTAssertEqual(out?.renderedSeconds, 0)
++        XCTAssertTrue(out?.start() == true)
++        XCTAssertEqual(read(rig, [32]), Array(repeating: 0.25, count: 64))
++    }
++
++    func testResetWaitsForInFlightPullBeforeRepositioning() throws {
++        let rig = rig()
++        let source = Source(channels: 1) { frame, _ in frame < 10000 ? 16384 : -8192 }
++        let entered = DispatchSemaphore(value: 0)
++        let finishPull = DispatchSemaphore(value: 0)
++        let rendered = DispatchSemaphore(value: 0)
++        let resetEntered = DispatchSemaphore(value: 0)
++        let resetDone = DispatchSemaphore(value: 0)
++        let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 44100, channels: 1, render: { bytes, count in
++            if source.cursor == 0 {
++                entered.signal()
++                XCTAssertEqual(finishPull.wait(timeout: .now() + 5), .success)
++            }
++            return source.read(&bytes, count)
++        }))
++        defer { out.close() }
++        XCTAssertTrue(out.start())
++        DispatchQueue.global().async {
++            var buffer = [Float](repeating: 0, count: 32)
++            rig.1.render(into: &buffer)
++            rendered.signal()
++        }
++        XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
++        DispatchQueue.global().async {
++            resetEntered.signal()
++            XCTAssertTrue(out.reset(at: 10) { source.cursor = 10000 })
++            resetDone.signal()
++        }
++        XCTAssertEqual(resetEntered.wait(timeout: .now() + 5), .success)
++        XCTAssertEqual(resetDone.wait(timeout: .now() + 0.05), .timedOut)
++        finishPull.signal()
++        XCTAssertEqual(rendered.wait(timeout: .now() + 5), .success)
++        XCTAssertEqual(resetDone.wait(timeout: .now() + 5), .success)
++        XCTAssertEqual(out.renderedSeconds, 10)
++        XCTAssertEqual(read(rig, [16]), Array(repeating: -0.25, count: 32))
++    }
++
++    func testReentrantCloseDuringStartDoesNotRegisterClosedOutput() throws {
++        final class Device: LoomAudioDevice {
++            var onStart: (() -> Void)?
++            var isRendering: Bool { true }
++            func start() -> Bool { onStart?(); return true }
++            func pause() {}
++        }
++        let old = LoomAudioMixer.makeDevice
++        defer { LoomAudioMixer.makeDevice = old }
++        let device = Device()
++        LoomAudioMixer.makeDevice = { _ in device }
++        let mixer = LoomAudioMixer(offline: false)
++        let engine = LoomAudioEngine(offline: false, driver: mixer)
++        let source = Source(channels: 1) { _, _ in 16384 }
++        let out = try XCTUnwrap(engine.makePCMOutput(sampleRate: 48000, channels: 1, render: source.read))
++        device.onStart = { out.close() }
++        defer { device.onStart = nil }
++        XCTAssertFalse(out.start())
++        XCTAssertFalse(out.isRunning)
++        XCTAssertFalse(mixer.hasPCMOutputs)
++        XCTAssertFalse(out.start())
++        XCTAssertEqual(source.pulls, 0)
++    }
++
++    func testDeviceStartFailureAndLoss() throws {
++        final class Device: LoomAudioDevice {
++            let succeeds: Bool
++            init(_ succeeds: Bool) { self.succeeds = succeeds }
++            var isRendering: Bool { succeeds }
++            func start() -> Bool { succeeds }
++            func pause() {}
++        }
++        let old = LoomAudioMixer.makeDevice
++        defer { LoomAudioMixer.makeDevice = old }
++        var succeeds = false
++        LoomAudioMixer.makeDevice = { _ in Device(succeeds) }
++        let mixer = LoomAudioMixer(offline: false)
++        let engine = LoomAudioEngine(offline: false, driver: mixer)
++        var lost = 0
++        let source = Source(channels: 1) { frame, _ in frame < 10000 ? 16384 : -8192 }
++        let out = try XCTUnwrap(engine.makePCMOutput(sampleRate: 44100, channels: 1, render: source.read, deviceLost: {
++            lost += 1
++            source.cursor = 10000
++        }))
++        defer { out.close() }
++        XCTAssertFalse(out.start())
++        XCTAssertFalse(out.isRunning)
++        XCTAssertEqual(source.pulls, 0)
++        succeeds = true
++        mixer.deviceLost()
++        XCTAssertTrue(out.start())
++        var buffer = [Float](repeating: 0, count: 64)
++        mixer.render(into: &buffer)
++        XCTAssertEqual(buffer, Array(repeating: 0.5, count: 64))
++        mixer.deviceLost()
++        XCTAssertEqual(lost, 1)
++        XCTAssertTrue(engine.isRunning)
++        XCTAssertTrue(out.isRunning)
++        mixer.render(into: &buffer)
++        XCTAssertEqual(buffer, Array(repeating: -0.25, count: 64))
++    }
++
++    private func wave(_ frame: Int, _ rate: Int, _ hz: Double) -> Double {
++        sin(2 * .pi * hz * Double(frame) / Double(rate))
++    }
++
++    private func pitch(_ samples: [Float], channel: Int, range: Range<Int>) -> Double {
++        let crossings = range.filter { i in
++            samples[2 * (i - 1) + channel] <= 0 && samples[2 * i + channel] > 0
++        }
++        guard let first = crossings.first, let last = crossings.last, last > first else { return 0 }
++        return 48000 * Double(crossings.count - 1) / Double(last - first)
++    }
++
++    private func render(_ rig: (LoomAudioEngine, LoomAudioMixer), frames: Int, chunks: [Int]) -> [Float] {
++        var result: [Float] = []
++        var i = 0
++        while result.count < frames * 2 {
++            let n = min(chunks[i % chunks.count], frames - result.count / 2)
++            result += read(rig, [n])
++            i += 1
++        }
++        return result
++    }
++
++    func testPlaybackRateChangesDurationButPreservesMonoAndStereoPitch() throws {
++        for channels in [1, 2] {
++            for speed in [0.2, 0.25, 0.5, 1, 2, 2.5, 4] {
++                let rate = channels == 1 ? 44100 : 48000
++                let rig = rig()
++                let source = Source(channels: channels) { i, c in
++                    Int16(11000 * self.wave(i, rate, c == 0 ? 440 : 770))
++                }
++                source.frames = Int(Double(rate) * speed)
++                let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: rate, channels: channels, speed: speed, render: source.read))
++                defer { out.close() }
++                XCTAssertTrue(out.start())
++                let data = render(rig, frames: 49024, chunks: [511, 13, 977])
++                XCTAssertEqual(out.renderedSeconds, speed, accuracy: 2.0 / Double(rate))
++                XCTAssertEqual(source.cursor, source.frames)
++                XCTAssertEqual(pitch(data, channel: 0, range: 2400..<45600), 440, accuracy: 4, "speed \(speed), channels \(channels)")
++                XCTAssertEqual(pitch(data, channel: 1, range: 2400..<45600), channels == 1 ? 440 : 770, accuracy: 5, "speed \(speed)")
++                XCTAssertTrue(data[(48001 * 2)...].allSatisfy { $0 == 0 })
++            }
++        }
++    }
++
++    func testRateChangeKeepsHarmonicVoiceNotesAndStereoPhaseAtTheirSourceTimes() throws {
++        for speed in [0.25, 0.5, 1.0, 2, 4] {
++            let rig = rig()
++            let source = Source(channels: 2) { i, c in
++                let hz: Double = i < 24000 ? 160 : 250
++                let signal = 6000 * self.wave(i, 48000, hz) + 2200 * self.wave(i, 48000, 2 * hz) + 1300 * self.wave(i, 48000, 3 * hz)
++                return Int16(c == 0 ? signal : -signal)
++            }
++            source.frames = 48000
++            let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 2, speed: speed, render: source.read))
++            defer { out.close() }
++            XCTAssertTrue(out.start())
++            let total = Int(48000 / speed)
++            let data = render(rig, frames: total, chunks: [480])
++            XCTAssertEqual(pitch(data, channel: 0, range: (total / 8)..<(total * 3 / 8)), 160, accuracy: 6)
++            XCTAssertEqual(pitch(data, channel: 0, range: (total * 5 / 8)..<(total * 7 / 8)), 250, accuracy: 6)
++            XCTAssertTrue((0..<total).allSatisfy { abs(data[2 * $0] + data[2 * $0 + 1]) < 0.00001 })
++            XCTAssertEqual(out.renderedSeconds, 1, accuracy: 2.0 / 48000)
++        }
++    }
++
++    func testStretchedPlaybackChunkingResetAndUnderrun() throws {
++        for speed in [0.25, 1.8, 4] {
++            func run(_ chunks: [Int]) throws -> [Float] {
++                let rig = rig()
++                let source = Source(channels: 1) { i, _ in Int16(13500 * self.wave(i, 48000, i < 30000 ? 405 : 660)) }
++                source.frames = 24000
++                let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, speed: speed, render: source.read))
++                defer { out.close() }
++                XCTAssertTrue(out.start())
++                let first = render(rig, frames: Int(24000 / speed) + 1024, chunks: chunks)
++                let end = out.renderedSeconds
++                XCTAssertEqual(read(rig, [64]), Array(repeating: 0, count: 128))
++                XCTAssertEqual(out.renderedSeconds, end)
++                source.frames = 180000
++                XCTAssertTrue(out.reset(at: 2) { source.cursor = 96000 })
++                let second = render(rig, frames: 10000, chunks: chunks)
++                XCTAssertEqual(pitch(second, channel: 0, range: 600..<9000), 660, accuracy: 5)
++                return first + second
++            }
++            let a = try run([512]), b = try run([67, 211, 9, 609])
++            XCTAssertEqual(a.count, b.count)
++            XCTAssertLessThan(zip(a, b).map { abs($0 - $1) }.max() ?? 1, 0.0001)
++        }
++    }
++
++    func testRateChangesInAPlayingStreamDoNotTransposeOrResetTheClock() throws {
++        let rig = rig()
++        let source = Source(channels: 1) { i, _ in Int16(12000 * self.wave(i, 48000, 375)) }
++        source.frames = 480000
++        let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, render: source.read))
++        defer { out.close() }
++        XCTAssertTrue(out.start())
++        var seconds = 0.0
++        for speed in [1, 0.25, 2, 1, 4, 0.5, 1.5] {
++            out.setSpeed(speed)
++            let output = render(rig, frames: 12013, chunks: [511, 9, 87])
++            seconds += 12013 * speed / 48000
++            XCTAssertEqual(out.renderedSeconds, seconds, accuracy: 1e-8)
++            XCTAssertEqual(pitch(output, channel: 0, range: 1600..<11700), 375, accuracy: 4)
++        }
++    }
++
++    func testTemporaryUnderrunResumesValidAudioWithoutAdvancingIntoSilence() throws {
++        let rig = rig()
++        let source = Source(channels: 1) { i, _ in Int16(9000 * self.wave(i, 48000, 480)) }
++        source.frames = 15000
++        let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, speed: 2, render: source.read))
++        defer { out.close() }
++        XCTAssertTrue(out.start())
++        _ = render(rig, frames: 12000, chunks: [300])
++        XCTAssertEqual(out.renderedSeconds, 15000.0 / 48000, accuracy: 1e-8)
++        XCTAssertEqual(read(rig, [512]), Array(repeating: 0, count: 1024))
++        XCTAssertEqual(out.renderedSeconds, 15000.0 / 48000, accuracy: 1e-8)
++        source.frames += 30000
++        let output = render(rig, frames: 15000, chunks: [100, 512])
++        XCTAssertEqual(out.renderedSeconds, 45000.0 / 48000, accuracy: 1e-8)
++        XCTAssertEqual(pitch(output, channel: 0, range: 1500..<14000), 480, accuracy: 4)
++    }
++
++    func testPausingPreservesUnsubmittedReadAhead() throws {
++        func run(pausing: Bool) throws -> [Float] {
++            let rig = rig()
++            let source = Source(channels: 1) { i, _ in
++                Int16(12000 * self.wave(i, 48000, i < 3500 ? 350 : 1411))
++            }
++            let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, speed: 0.5, render: source.read))
++            defer { out.close() }
++            XCTAssertTrue(out.start())
++            _ = render(rig, frames: 4500, chunks: [500])
++            let at = out.renderedSeconds
++            if pausing {
++                out.stop()
++                XCTAssertEqual(read(rig, [480]), Array(repeating: 0, count: 960))
++                XCTAssertEqual(out.renderedSeconds, at)
++                XCTAssertTrue(out.start())
++            }
++            return render(rig, frames: 5000, chunks: [500])
++        }
++        let a = try run(pausing: false), b = try run(pausing: true)
++        XCTAssertLessThan(zip(a, b).map { abs($0 - $1) }.max() ?? 1, 0.0001)
++    }
++
++    func testTemporarilyShortChangingSourceKeepsTheSameSplices() throws {
++        func run(rate: Int, speed: Double, limits: [Int]) throws -> [Float] {
++            let rig = rig()
++            let source = Source(channels: 1) { i, _ in
++                let time = Double(i) / Double(rate)
++                return Int16(9800 * sin(2 * .pi * (220 * time + 850 * time * time)))
++            }
++            let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: rate, channels: 1, speed: speed, render: source.read))
++            defer { out.close() }
++            XCTAssertTrue(out.start())
++            var result: [Float] = []
++            for limit in limits {
++                source.frames = limit
++                for _ in 0..<2048 {
++                    let before = out.renderedSeconds
++                    let samples = read(rig, [512])
++                    let valid = Int(((out.renderedSeconds - before) * 48000 / speed).rounded())
++                    result += samples.prefix(valid * 2)
++                    XCTAssertTrue(samples.dropFirst(valid * 2).allSatisfy { $0 == 0 })
++                    if valid == 0 { break }
++                }
++            }
++            XCTAssertEqual(out.renderedSeconds, 20000.0 / Double(rate), accuracy: speed / 48000 + 1e-8)
++            return result
++        }
++        for (rate, speed) in [(48000, 0.2), (48000, 0.5), (48000, 2.0), (48000, 2.5), (48000, 4.0),
++                              (8000, 0.2), (8000, 1.0), (8000, 4.0), (16000, 2.5), (44100, 0.2),
++                              (96000, 4.0), (192000, 0.2), (192000, 4.0)] {
++            let a = try run(rate: rate, speed: speed, limits: [20000])
++            let b = try run(rate: rate, speed: speed, limits: [37, 211, 1241, 2000, 2295, 4808, 9701, 20000])
++            XCTAssertEqual(a.count, b.count)
++            XCTAssertLessThan(zip(a, b).map { abs($0 - $1) }.max() ?? 1, 0.0001, "rate \(rate), speed \(speed)")
++        }
++    }
++
++    func testSubsampledAndHighRateInputsKeepBoundedHistoryAcrossRateChanges() {
++        for rate in [8000, 16000, 44100, 96000, 192000] {
++            var cursor = PCMTimeStretch(sampleRate: rate)
++            var input: [SIMD2<Float>] = []
++            var block = [SIMD2<Float>](repeating: .zero, count: 512)
++            let speeds = [0.2, 4, 1.0.nextDown, 1.0.nextUp, 1, 2.5, 0.5]
++            var peak = 0
++            for i in 0..<600 {
++                let speed = speeds[(i / 11) % speeds.count]
++                let frames = 1 + (i * 157) % 512
++                let needed = cursor.inputNeeded(for: frames, speed: speed)
++                let extra = max(0, needed - input.count)
++                input.append(contentsOf: repeatElement(SIMD2<Float>(0.5, -0.25), count: extra))
++                peak = max(peak, input.count)
++                let n = cursor.render(input, into: &block, frames: frames, speed: speed)
++                XCTAssertEqual(n, frames)
++                XCTAssertTrue(block.prefix(n).allSatisfy { $0 == SIMD2<Float>(0.5, -0.25) })
++                cursor.discardConsumed(from: &input)
++            }
++            XCTAssertLessThan(peak, rate / 5)
++        }
++    }
++
++    func testStopInsidePullLeavesItsAudioForTheNextStart() throws {
++        let rig = rig()
++        let source = Source(channels: 1) { i, _ in Int16(17 * i - 10000) }
++        var out: LoomAudioPCMOutput?
++        var first = true
++        out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1) { bytes, n in
++            let read = source.read(&bytes, n)
++            if first { first = false; out?.stop() }
++            return read
++        })
++        defer { out?.close(); out = nil }
++        XCTAssertTrue(out?.start() == true)
++        XCTAssertEqual(read(rig, [300]), Array(repeating: 0, count: 600))
++        XCTAssertTrue(out?.start() == true)
++        let resumed = read(rig, [300])
++        let expected = (0..<300).flatMap { i in Array(repeating: Float(17 * i - 10000) / 32768, count: 2) }
++        XCTAssertEqual(resumed, expected)
++        XCTAssertEqual(source.cursor, 300)
++    }
++
++    func testReturningToOneReturnsToUnmodifiedSamples() throws {
++        let rig = rig()
++        let source = Source(channels: 1) { frame, _ in Int16((frame * 23) % 8192 - 4096) }
++        let out = try XCTUnwrap(rig.0.makePCMOutput(sampleRate: 48000, channels: 1, speed: 0.5, render: source.read))
++        defer { out.close() }
++        XCTAssertTrue(out.start())
++        _ = render(rig, frames: 9600, chunks: [480])
++        out.setSpeed(1)
++        let data = render(rig, frames: 3000, chunks: [511, 19])
++        for frame in 480..<3000 {
++            XCTAssertEqual(data[frame * 2], Float(source.value(4800 + frame, 0)) / 32768)
++        }
++    }
++}
+diff --git a/docs/audio.md b/docs/audio.md
+index 4ac76db7f6eddccc131c98212b486c422f662542..ba7cddda3ca3dfd4da6dac5f5afc8726c896dce4 100644
+--- a/docs/audio.md
++++ b/docs/audio.md
+@@ -111,3 +111,12 @@ At runtime the package's payloads are the view's `sounds` (`LoomAudioAssetSource
+ - Sound names are 1–200 bytes without `/`, `\` or a leading dot. A name that failed to load is remembered and stays silent; `audio.duration(name)` returns `nil` until a clip has loaded, and a one-shot that arrives more than 350 ms late is dropped.
+ - Sound pauses with the view: hidden or off-screen views, a paused `Physics` or `Scene3D`, `.audio(paused: true)` and `audio.pause()` all pause it and resume where it was.
+ - 2D spatial sound pans by horizontal offset from the listener and fades out at `range` (default the view's larger side); in `Scene3D` the listener defaults to the camera.
++
++
++## Desktop streamed PCM
++
++The portable mixer exposes `LoomAudioEngine.makePCMOutput(sampleRate:channels:speed:gain:render:deviceLost:)` for hosts that decode media incrementally. It uses the existing desktop ALSA/WASAPI mixer, not a separate device. The Mac native audio-node driver returns nil from this factory. Create and start the output on the engine owner's queue, normally the main queue; render callbacks run serially on the audio producer thread without holding the mixer's graph lock. Do not block a render callback on the owner queue. The callback receives a reusable byte array and a requested byte count. Write signed little-endian Int16 interleaved PCM and return the number of valid bytes (whole frames, at most the requested count). Only mono/stereo, 8–192 kHz rates, finite gain and speeds 0.2–4 are accepted. Volume is clamped to 0–1.
++
++A short pull is an underrun; missing output is silent and `renderedSeconds` only advances for valid PCM rendered by the stream. It is a source-time position at mixer submission, not the physical device clock. If a host's source intentionally generates silence, those are valid PCM frames. Speed changes use waveform-matched, overlapping segments at the original pitch. Both channels splice at the same sample. Matching uses recent source history rather than asking for another window of future PCM: a short or zero return is not treated as end of stream, and it does not change the splice decisions after the source resumes. At normal speed the stream returns to direct sample-rate conversion after a short crossfade. Upsampling interpolates with the preceding input sample (at most one input frame of delay), so the last complete source frame does not depend on a future pull. As with other time stretchers, transients and timbre at extreme speeds are not guaranteed to match a native audio unit.
++
++The output's `isRunning` means enabled, not that hardware has presented samples. `stop()` stops future pulls, `close()` is terminal, and `reset(at:)` re-anchors the source time after the host repositions its decoder. Stop preserves unsubmitted PCM and the stretch history for resume. Reset and terminal device loss discard them. For a seek across threads use `reset(at:reposition:)` on the owner queue, with the decoder reposition in its closure: it waits for the in-flight pull before re-anchoring. Call it outside any source lock, and never from a render callback. The plain `reset(at:)` is safe from a render callback or when the source is already quiescent. It invalidates the generation immediately, but a concurrent source callback may already have consumed source bytes. `stop()` may also be called from the source callback; an interrupted start cannot resurrect a stopped output. The optional device-loss callback is delivered on the engine's owner queue before the engine retries its device. A native route change that the device backend follows without reporting terminal loss does not invoke this callback. Samples already submitted into the shared device queue cannot be selectively retracted without dropping other clips/streams; this API therefore does not guarantee an immediate hardware seek or an audible playback clock.
