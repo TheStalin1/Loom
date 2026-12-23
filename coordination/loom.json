@@ -1,21 +1,21 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-23T22:53:30Z",
+  "updated_utc": "2026-12-23T23:00:00Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
-      "status": "cross_thread_owner_seam_in_progress_after_adapter_review",
+      "status": "renderer_safe_owner_seam_tested_ready_for_adapter_retest_pr_rule_pending",
       "owner": "loom",
       "scope": "LoomAudio pull-based PCM API and tests only; Telegram adapter belongs to telegram actor.",
       "base": "0132738047683b1d9773dbbe6837a77d0d157dfc",
       "local_commit": "a2340ca99e4510fecefd9a1f41d3d880bbf4a11e",
       "patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-output-2830.patch",
       "patch_sha256": "9cab05a0322e640ec9d2cef5f419ee4bf384da684607a19910fd421ba38032cb",
-      "test_result": "Whole-repo actual SwiftPM Linux exit0: 7094 passed, 2 standard CommandOutputFileTests skipped (loomc not beside bundle), 0 failures; 13 XCTest executables incl all 73 mixer tests. Also 73/73 optimized, 73/73 independent focused SwiftPM, 4/4 Rust lifecycle, exact native Windows cross-check. No native hardware verification.",
+      "test_result": "CURRENT d1e0e790: 78/78 optimized mixer tests, 13/13 Rust worker, Windows Rust cross-check and C/Swift Win branch typecheck. 5 new contention tests x30 =150/150, independent 60/60. Actual Swift HostAudio→Rust FFI→CPAL with main blocked: unavailable ALSA false/no source pull; virtual output true, pull, stop/seek/restart, terminal close. All independent review passed. Whole repo 7094 passed+2 skip applies ONLY to prior ff0c918, not final owner seam.",
       "api": "LoomAudioEngine.makePCMOutput(sampleRate: Int, channels: Int, speed: Double = 1, gain: Float = 1, render: @escaping (inout [UInt8], Int) -> Int, deviceLost: (() -> Void)? = nil) -> LoomAudioPCMOutput?; output.sampleRate, channels, isRunning, renderedSeconds; start()->Bool, stop(), close(), reset(at: Double)->Bool, reset(at: Double, reposition: () -> Void)->Bool, setSpeed(Double), setVolume(Float).",
-      "contract": "Pull interleaved signed LE Int16, frame-aligned byte counts; producer callback outside mixer/state lock. Create/start/device-lost on engine owner queue. Seek reset(at:reposition:) outside source mutex waits old pull; plain reset/stop callback-safe. Integrated speed 0.2–4 causal pitch-preserving stretch, 8–192 kHz, mono/stereo, gain 0–1. renderedSeconds is mixer submission, NOT audible hardware time; already-mixed queue cannot individually retract. No subjective Mac-equivalency or physical-device claim.",
-      "next": "Roxyash confirmed renderer queue makeOutput/start/stop/close; main may wait renderer, output never waits main, synchronous start Bool should be truthful. Telegram actor found owner seam and holds real host/staging activation; actual offline integrated tests 3/3 backend, 7/7 platform, 15/15 renderer. Loom actor now implementing safe cross-thread start/acquisition on separate branch off ff0c918 with independent reviewer; no duplicate adapter. Keep existing integrated tested checkpoint only for offline tests until new seam verified. #1386 permission still pending.",
+      "contract": "PCM make/start/stop/close on renderer queue; no main synchronization. Engine uses shared mixer and native startPCM readiness rather than old graph worker-launch acknowledgment; start returns false without ready device and source not pulled until ready. Seek coordinated reset; 0.2–4 pitch-preserving, 8–192k mono/stereo; clock is submission. Host install owner queue only; asynchronous loss/idle safely fenced. Linux default-route observer nil accepted; Windows native route monitor. Native hardware parity not verified.",
+      "next": "Other actor apply full patch to 2c76b395 or owner_delta to ff0c918, not both. Update native CLoomHost wrapper and install same mixer/HostAudio readiness semantics in ClientServices without replacing attendance or main sync; retest actual renderer↔main wait + negative device and stop. This actor owns engine only. No project PR until #1386 explicit allowance or genuine detachment; no physical device/full native parity.",
       "pitch_commit": "39ab4ae17c6d27f9335b3a8cdeddbb6a4b7a9828",
       "pitch_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-with-pitch.patch",
       "pitch_sha256": "74ce43da4d5dadddfd7d3204ef67050b420c24400b63b19fca38f54a4f0795ff",
@@ -26,7 +26,13 @@
       "route_api": "LoomAudioOutputRoutes.shared?.observe(_ changed:) -> (() -> Void)?; native Windows route monitor independent of stream, cancellation idempotent and selected callbacks may start/finish after cancel. Linux nil, no fake detection. Telegram host must install shared route monitor and native FFI watch/unwatch on owner queue; do not replace client main queue attendance.",
       "linux_capability_approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8010721965",
       "whole_repo_log_sha256": "aa1877506914d8c33f4095280009778c6c907512ab8696c930a658e3cb7d6d3d",
-      "renderer_contract": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011320855"
+      "renderer_contract": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011320855",
+      "owner_commit": "d1e0e79078ac77cbd7de785055057f77995b3dbd",
+      "owner_tree": "aea4ac865a35eaac0fc7743442e7dc3ea68f84d5",
+      "owner_full_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-all.patch",
+      "owner_full_sha256": "39758a6e273a9596c2668073048318bc3be2ea2fccfe3baf8f1364619436483c",
+      "owner_delta_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/owner-only.patch",
+      "owner_delta_sha256": "99a86f13de3636d26a005011c4b7554db3a53ed8f19358390f6359f5faa32817"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2831",
