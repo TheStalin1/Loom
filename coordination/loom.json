@@ -1,11 +1,11 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-23T22:23:30Z",
+  "updated_utc": "2026-12-23T22:53:30Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
-      "status": "loom_component_tested_linux_capability_accepted_adapter_and_pr_rule_pending",
+      "status": "cross_thread_owner_seam_in_progress_after_adapter_review",
       "owner": "loom",
       "scope": "LoomAudio pull-based PCM API and tests only; Telegram adapter belongs to telegram actor.",
       "base": "0132738047683b1d9773dbbe6837a77d0d157dfc",
@@ -15,7 +15,7 @@
       "test_result": "Whole-repo actual SwiftPM Linux exit0: 7094 passed, 2 standard CommandOutputFileTests skipped (loomc not beside bundle), 0 failures; 13 XCTest executables incl all 73 mixer tests. Also 73/73 optimized, 73/73 independent focused SwiftPM, 4/4 Rust lifecycle, exact native Windows cross-check. No native hardware verification.",
       "api": "LoomAudioEngine.makePCMOutput(sampleRate: Int, channels: Int, speed: Double = 1, gain: Float = 1, render: @escaping (inout [UInt8], Int) -> Int, deviceLost: (() -> Void)? = nil) -> LoomAudioPCMOutput?; output.sampleRate, channels, isRunning, renderedSeconds; start()->Bool, stop(), close(), reset(at: Double)->Bool, reset(at: Double, reposition: () -> Void)->Bool, setSpeed(Double), setVolume(Float).",
       "contract": "Pull interleaved signed LE Int16, frame-aligned byte counts; producer callback outside mixer/state lock. Create/start/device-lost on engine owner queue. Seek reset(at:reposition:) outside source mutex waits old pull; plain reset/stop callback-safe. Integrated speed 0.2–4 causal pitch-preserving stretch, 8–192 kHz, mono/stereo, gain 0–1. renderedSeconds is mixer submission, NOT audible hardware time; already-mixed queue cannot individually retract. No subjective Mac-equivalency or physical-device claim.",
-      "next": "Roxyash expressly accepted current causal stretch and Linux observeDefaultOutput nil: current device stays open, future Pulse/PipeWire backend can land later, no new host dependency now. Use integrated_patch against integrated_base. Telegram actor to wire and test actual adapter/staging; no duplicate PCM. Loom PR rule exception #1386 unanswered; no upstream PR until permitted. Native physical-device/full parity unverified.",
+      "next": "Roxyash confirmed renderer queue makeOutput/start/stop/close; main may wait renderer, output never waits main, synchronous start Bool should be truthful. Telegram actor found owner seam and holds real host/staging activation; actual offline integrated tests 3/3 backend, 7/7 platform, 15/15 renderer. Loom actor now implementing safe cross-thread start/acquisition on separate branch off ff0c918 with independent reviewer; no duplicate adapter. Keep existing integrated tested checkpoint only for offline tests until new seam verified. #1386 permission still pending.",
       "pitch_commit": "39ab4ae17c6d27f9335b3a8cdeddbb6a4b7a9828",
       "pitch_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-with-pitch.patch",
       "pitch_sha256": "74ce43da4d5dadddfd7d3204ef67050b420c24400b63b19fca38f54a4f0795ff",
@@ -25,7 +25,8 @@
       "integrated_sha256": "52625465e2d49d87775424e82caeea65541325b8b0261b579374631feb0b9d82",
       "route_api": "LoomAudioOutputRoutes.shared?.observe(_ changed:) -> (() -> Void)?; native Windows route monitor independent of stream, cancellation idempotent and selected callbacks may start/finish after cancel. Linux nil, no fake detection. Telegram host must install shared route monitor and native FFI watch/unwatch on owner queue; do not replace client main queue attendance.",
       "linux_capability_approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8010721965",
-      "whole_repo_log_sha256": "aa1877506914d8c33f4095280009778c6c907512ab8696c930a658e3cb7d6d3d"
+      "whole_repo_log_sha256": "aa1877506914d8c33f4095280009778c6c907512ab8696c930a658e3cb7d6d3d",
+      "renderer_contract": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011320855"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2831",
