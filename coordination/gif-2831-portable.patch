@@ -1,0 +1,389 @@
+diff --git a/packages/TelegramMedia/GIFTiming/GIFPresentation.swift b/packages/TelegramMedia/GIFTiming/GIFPresentation.swift
+new file mode 100644
+index 0000000..49c6839
+--- /dev/null
++++ b/packages/TelegramMedia/GIFTiming/GIFPresentation.swift
+@@ -0,0 +1,95 @@
++public enum GIFFrameOutput<Sample> {
++    case value(Sample?)
++    case waiting
++    case end
++    case failed
++}
++
++public enum GIFPumpResult: Equatable {
++    case blocked
++    case failed
++    case stale
++}
++
++public enum GIFFramePump {
++    public static func run<Sample>(
++        isCurrent: () -> Bool,
++        isReady: () -> Bool,
++        next: () -> GIFFrameOutput<Sample>,
++        setWaiting: (Bool) -> Void,
++        markRewind: () -> Void,
++        clock: () -> GIFLoopClock,
++        present: (Sample) -> Void,
++        mirrorReady: () -> Bool,
++        presentMirror: (Sample) -> Void,
++        restart: () -> Bool
++    ) -> GIFPumpResult {
++        guard isCurrent() else { return .stale }
++        var restarted = false
++        while true {
++            while !clock().ended, isReady() {
++                guard isCurrent() else { return .stale }
++                var output = next()
++                guard isCurrent() else { return .stale }
++                if case .waiting = output {
++                    setWaiting(true)
++                    guard isCurrent() else { return .stale }
++                    output = next()
++                }
++                guard isCurrent() else { return .stale }
++                switch output {
++                case let .value(sample):
++                    setWaiting(false)
++                    guard isCurrent() else { return .stale }
++                    markRewind()
++                    guard isCurrent() else { return .stale }
++                    if let sample {
++                        present(sample)
++                        if isCurrent(), mirrorReady(), isCurrent() { presentMirror(sample) }
++                    }
++                case .waiting:
++                    return .blocked
++                case .end:
++                    setWaiting(false)
++                    guard isCurrent() else { return .stale }
++                    markRewind()
++                    guard isCurrent() else { return .stale }
++                    clock().finishDecoding()
++                case .failed:
++                    setWaiting(false)
++                    return isCurrent() ? .failed : .stale
++                }
++            }
++            guard isCurrent() else { return .stale }
++            guard !restarted, clock().readyToLoop else { return .blocked }
++            let didRestart = restart()
++            guard isCurrent() else { return .stale }
++            guard didRestart else { return .failed }
++            restarted = true
++        }
++    }
++}
++
++public enum GIFPresentationPolicy {
++    public static func seek<Time>(
++        position: Time?,
++        isPositive: (Time) -> Bool,
++        zero: Time,
++        needsRewind: inout Bool
++    ) -> Time? {
++        if let position, isPositive(position) {
++            needsRewind = true
++            return position
++        }
++        let rewind = needsRewind
++        needsRewind = false
++        return rewind ? zero : nil
++    }
++
++    public static func tickIndex(ticks: [Int64], index: Int, position: Int64) -> Int {
++        var index = min(max(index, 0), ticks.count)
++        if index > 0, ticks[index - 1] > position { index = 0 }
++        while index < ticks.count, ticks[index] <= position { index += 1 }
++        return index
++    }
++}
+diff --git a/packages/TelegramMedia/Tests/GIFTimingTests/GIFPresentationTests.swift b/packages/TelegramMedia/Tests/GIFTimingTests/GIFPresentationTests.swift
+new file mode 100644
+index 0000000..66122f9
+--- /dev/null
++++ b/packages/TelegramMedia/Tests/GIFTimingTests/GIFPresentationTests.swift
+@@ -0,0 +1,282 @@
++import GIFTiming
++import XCTest
++
++final class GIFPresentationTests: XCTestCase {
++    private struct Timestamp: Equatable {
++        let value: Int64
++        let timescale: Int32
++        let epoch: Int64
++        static let zero = Timestamp(value: 0, timescale: 1, epoch: 0)
++        var isPositive: Bool { value > 0 && timescale > 0 }
++    }
++
++    private final class Rig {
++        var outputs: [GIFFrameOutput<Int>]
++        var clock: GIFLoopClock
++        var current = true
++        var ready = true
++        var waiting = false
++        var waitingChanges: [Bool] = []
++        var shown: [Int] = []
++        var mirrored: [Int] = []
++        var takes = 0
++        var rewinds = 0
++        var restarts = 0
++        var onTake: ((Rig) -> Void)?
++        var onWaiting: ((Rig, Bool) -> Void)?
++        var onPresent: ((Rig) -> Void)?
++        var canMirror: ((Rig) -> Bool)?
++        var onRestart: ((Rig) -> Bool)?
++
++        init(_ outputs: [GIFFrameOutput<Int>], duration: Double = 1) {
++            self.outputs = outputs
++            clock = GIFLoopClock(duration: duration)
++        }
++
++        func pump() -> GIFPumpResult {
++            GIFFramePump.run(
++                isCurrent: { self.current },
++                isReady: { self.ready },
++                next: {
++                    self.takes += 1
++                    let result = self.outputs.isEmpty ? GIFFrameOutput<Int>.waiting : self.outputs.removeFirst()
++                    self.onTake?(self)
++                    return result
++                },
++                setWaiting: { value in
++                    self.waiting = value
++                    self.waitingChanges.append(value)
++                    self.onWaiting?(self, value)
++                },
++                markRewind: { self.rewinds += 1 },
++                clock: { self.clock },
++                present: { frame in self.shown.append(frame); self.onPresent?(self) },
++                mirrorReady: { self.canMirror?(self) ?? true },
++                presentMirror: { self.mirrored.append($0) },
++                restart: {
++                    self.restarts += 1
++                    return self.onRestart?(self) ?? false
++                }
++            )
++        }
++    }
++
++    func testSeekPreservesExactTimestampAndRewindsOnlyWhenNeeded() {
++        var needsRewind = false
++        func seek(_ position: Timestamp?) -> Timestamp? {
++            GIFPresentationPolicy.seek(position: position, isPositive: { $0.isPositive }, zero: .zero, needsRewind: &needsRewind)
++        }
++
++        XCTAssertNil(seek(nil))
++        XCTAssertNil(seek(.zero))
++        XCTAssertFalse(needsRewind)
++        let tiny = Timestamp(value: 1, timescale: 1_000_000, epoch: 7)
++        let large = Timestamp(value: Int64.max - 1, timescale: Int32.max, epoch: 12)
++        XCTAssertEqual(seek(tiny), tiny)
++        XCTAssertTrue(needsRewind)
++        XCTAssertEqual(seek(large), large)
++        XCTAssertEqual(seek(nil), .zero)
++        XCTAssertFalse(needsRewind)
++        XCTAssertNil(seek(nil))
++        XCTAssertEqual(seek(tiny), tiny)
++        XCTAssertEqual(seek(.zero), .zero)
++        XCTAssertNil(seek(.zero))
++        XCTAssertEqual(seek(tiny), tiny)
++        XCTAssertEqual(seek(Timestamp(value: -1, timescale: 7, epoch: 0)), .zero)
++        XCTAssertFalse(needsRewind)
++    }
++
++    func testTickIndexTracksSkippedDuplicateAndRewoundTicks() {
++        let ticks: [Int64] = [1, 3, 3, 10, Int64.max]
++        var index = 0
++        let cases: [(Int64, Int)] = [(0, 0), (1, 1), (3, 3), (9, 3), (10, 4), (Int64.max, 5), (2, 1), (Int64.min, 0)]
++        for (position, expected) in cases {
++            index = GIFPresentationPolicy.tickIndex(ticks: ticks, index: index, position: position)
++            XCTAssertEqual(index, expected)
++        }
++        XCTAssertEqual(GIFPresentationPolicy.tickIndex(ticks: [], index: 0, position: Int64.max), 0)
++    }
++
++    func testFramesKeepOrderFilteredFramesMarkRewindAndMirrorNeverBlocksPrimary() {
++        let rig = Rig([.value(1), .value(nil), .value(2), .waiting, .waiting])
++        rig.canMirror = { $0.shown.count == 1 }
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1, 2])
++        XCTAssertEqual(rig.mirrored, [1])
++        XCTAssertEqual(rig.rewinds, 3)
++        XCTAssertEqual(rig.takes, 5)
++        XCTAssertTrue(rig.waiting)
++        XCTAssertFalse(rig.clock.ended)
++        XCTAssertEqual(rig.restarts, 0)
++    }
++
++    func testWaitingDoubleReadClosesWakeRaceAndLaterAvailabilityResumes() {
++        let rig = Rig([.waiting, .value(7), .waiting, .waiting])
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [7])
++        XCTAssertEqual(rig.takes, 4)
++        XCTAssertTrue(rig.waiting)
++        XCTAssertTrue(rig.waitingChanges.contains(false))
++        rig.outputs += [.value(8), .waiting, .waiting]
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [7, 8])
++        XCTAssertEqual(rig.mirrored, [7, 8])
++        XCTAssertTrue(rig.waiting)
++        XCTAssertEqual(rig.takes, 7)
++    }
++
++    func testFailureWhileWaitingClearsWaitAndDoesNotTreatFailureAsEnd() {
++        let rig = Rig([.waiting, .failed, .value(91)])
++        XCTAssertEqual(rig.pump(), .failed)
++        XCTAssertEqual(rig.takes, 2)
++        XCTAssertFalse(rig.waiting)
++        XCTAssertFalse(rig.clock.ended)
++        XCTAssertEqual(rig.rewinds, 0)
++        XCTAssertTrue(rig.shown.isEmpty)
++        XCTAssertEqual(rig.restarts, 0)
++    }
++
++    func testBackpressureDoesNotPullOrLoseFrames() {
++        let rig = Rig([.value(1), .value(2), .waiting, .waiting])
++        rig.ready = false
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.takes, 0)
++        XCTAssertTrue(rig.shown.isEmpty)
++        rig.ready = true
++        rig.onPresent = { $0.ready = false }
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertEqual(rig.takes, 1)
++        rig.ready = true
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1, 2])
++        XCTAssertEqual(rig.takes, 2)
++    }
++
++    func testEndWaitsForMediaClockThenRestartsOncePerPump() {
++        let rig = Rig([.value(1), .end], duration: 2)
++        rig.onRestart = {
++            $0.clock = GIFLoopClock(duration: 0)
++            $0.outputs = [.value($0.restarts + 1), .end]
++            return true
++        }
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertTrue(rig.clock.ended)
++        XCTAssertFalse(rig.clock.readyToLoop)
++        XCTAssertEqual(rig.rewinds, 2)
++        XCTAssertEqual(rig.takes, 2)
++        XCTAssertFalse(rig.waiting)
++        XCTAssertEqual(rig.clock.nextCheck(position: 3, rate: 0), 0.25)
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.restarts, 0)
++        XCTAssertEqual(rig.takes, 2)
++        XCTAssertNil(rig.clock.nextCheck(position: 2, rate: 1))
++        XCTAssertTrue(rig.clock.readyToLoop)
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1, 2])
++        XCTAssertEqual(rig.restarts, 1)
++        XCTAssertTrue(rig.clock.readyToLoop)
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1, 2, 3])
++        XCTAssertEqual(rig.restarts, 2)
++    }
++
++    func testTimerMayFinishBeforeDecoderAndRestartFailureIsTerminal() {
++        let rig = Rig([.value(1), .end], duration: 0.5)
++        XCTAssertNil(rig.clock.nextCheck(position: 0.5, rate: 1))
++        XCTAssertFalse(rig.clock.readyToLoop)
++        rig.onRestart = { _ in false }
++        XCTAssertEqual(rig.pump(), .failed)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertEqual(rig.restarts, 1)
++        XCTAssertEqual(rig.takes, 2)
++        XCTAssertTrue(rig.clock.ended)
++    }
++
++    func testStaleAtEntryCannotTouchSourceDisplayOrClock() {
++        let rig = Rig([.value(1)])
++        rig.current = false
++        XCTAssertEqual(rig.pump(), .stale)
++        XCTAssertEqual(rig.takes, 0)
++        XCTAssertTrue(rig.shown.isEmpty)
++        XCTAssertTrue(rig.mirrored.isEmpty)
++        XCTAssertTrue(rig.waitingChanges.isEmpty)
++        XCTAssertEqual(rig.rewinds, 0)
++        XCTAssertEqual(rig.restarts, 0)
++    }
++
++    func testGenerationChangeDuringTakeCannotMutateNewPlayback() {
++        for output in [GIFFrameOutput<Int>.value(1), .waiting, .end, .failed] {
++            let rig = Rig([output, .value(2)])
++            rig.onTake = { $0.current = false }
++            XCTAssertEqual(rig.pump(), .stale)
++            XCTAssertEqual(rig.takes, 1)
++            XCTAssertTrue(rig.shown.isEmpty)
++            XCTAssertTrue(rig.mirrored.isEmpty)
++            XCTAssertTrue(rig.waitingChanges.isEmpty)
++            XCTAssertEqual(rig.rewinds, 0)
++            XCTAssertFalse(rig.clock.ended)
++            XCTAssertEqual(rig.restarts, 0)
++        }
++    }
++
++    func testGenerationChangeDuringSecondReadOrWakeDoesNotDisplay() {
++        let secondRead = Rig([.waiting, .value(1)])
++        secondRead.onTake = { if $0.takes == 2 { $0.current = false } }
++        XCTAssertEqual(secondRead.pump(), .stale)
++        XCTAssertEqual(secondRead.takes, 2)
++        XCTAssertTrue(secondRead.shown.isEmpty)
++        XCTAssertEqual(secondRead.rewinds, 0)
++
++        let wake = Rig([.waiting, .value(2)])
++        wake.onWaiting = { rig, waiting in if waiting { rig.current = false } }
++        XCTAssertEqual(wake.pump(), .stale)
++        XCTAssertEqual(wake.takes, 1)
++        XCTAssertTrue(wake.shown.isEmpty)
++        XCTAssertEqual(wake.rewinds, 0)
++    }
++
++    func testGenerationChangeDuringPresentationDoesNotReachMirrorOrNextFrame() {
++        let rig = Rig([.value(1), .value(2)])
++        rig.onPresent = { $0.current = false }
++        XCTAssertEqual(rig.pump(), .stale)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertTrue(rig.mirrored.isEmpty)
++        XCTAssertEqual(rig.takes, 1)
++    }
++
++    func testGenerationChangeWhileClearingWaitCannotPresentOrMarkRewind() {
++        for output in [GIFFrameOutput<Int>.value(1), .end, .failed] {
++            let rig = Rig([output, .value(2)])
++            rig.onWaiting = { rig, waiting in if !waiting { rig.current = false } }
++            XCTAssertEqual(rig.pump(), .stale)
++            XCTAssertEqual(rig.takes, 1)
++            XCTAssertTrue(rig.shown.isEmpty)
++            XCTAssertTrue(rig.mirrored.isEmpty)
++            XCTAssertEqual(rig.rewinds, 0)
++            XCTAssertFalse(rig.clock.ended)
++        }
++    }
++
++    func testGenerationChangeDuringMirrorReadinessCannotDisplayInMirror() {
++        let rig = Rig([.value(1), .value(2)])
++        rig.canMirror = { $0.current = false; return true }
++        XCTAssertEqual(rig.pump(), .stale)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertTrue(rig.mirrored.isEmpty)
++        XCTAssertEqual(rig.takes, 1)
++    }
++
++    func testGenerationChangeDuringRestartCannotReadNewSource() {
++        for accepted in [true, false] {
++            let rig = Rig([.value(1)], duration: 0)
++            rig.clock.finishDecoding()
++            rig.onRestart = { $0.current = false; return accepted }
++            XCTAssertEqual(rig.pump(), .stale)
++            XCTAssertEqual(rig.restarts, 1)
++            XCTAssertEqual(rig.takes, 0)
++            XCTAssertTrue(rig.shown.isEmpty)
++        }
++    }
++}

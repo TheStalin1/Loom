@@ -1,0 +1,1514 @@
+diff --git a/packages/PlatformMac/Sources/PlatformMac/MacPlatform.swift b/packages/PlatformMac/Sources/PlatformMac/MacPlatform.swift
+index 4615e9b..86a68b7 100644
+--- a/packages/PlatformMac/Sources/PlatformMac/MacPlatform.swift
++++ b/packages/PlatformMac/Sources/PlatformMac/MacPlatform.swift
+@@ -62,6 +62,9 @@ public final class MacPlatform: NSObject, PlatformServicing, PlatformServicesPro
+     }
+ 
+     public func makeExternalVideoPlayer() -> PlatformExternalVideoPlayer? { MacExternalVideoPlayer() }
++    public func makeTimedVideoSurface(protected: Bool, isMirror: Bool) -> PlatformTimedVideoSurface? { MacTimedVideoSurface(protected: protected, isMirror: isMirror) }
++    public func makeVideoClock(nativeClock: AnyObject?) -> PlatformVideoClock? { MacTimedVideoClock.make(nativeClock: nativeClock) }
++    public func makeTimedVideoSample(nativeSample: AnyObject) -> PlatformTimedVideoSample? { MacTimedVideoSample(nativeSample: nativeSample) }
+     public func makeMapView(accessibilityLabel: String) -> PlatformMapView? { LocationPickerMap(accessibilityLabel: accessibilityLabel) }
+     public func makeWidgetStage(content: AnyObject, origin: CGPoint, canvasSize: CGSize, scale: CGFloat) -> PlatformWidgetStage? {
+         guard let content = content as? PlatformHost else { return nil }
+diff --git a/packages/PlatformMac/Sources/PlatformMac/MacTimedVideo.swift b/packages/PlatformMac/Sources/PlatformMac/MacTimedVideo.swift
+new file mode 100644
+index 0000000..b1a4cf4
+--- /dev/null
++++ b/packages/PlatformMac/Sources/PlatformMac/MacTimedVideo.swift
+@@ -0,0 +1,123 @@
++import AVFoundation
++import Foundation
++import PlatformServices
++
++final class MacTimedVideoSample: PlatformTimedVideoSample {
++    let sample: CMSampleBuffer
++
++    init?(nativeSample: AnyObject) {
++        guard CFGetTypeID(nativeSample) == CMSampleBufferGetTypeID() else { return nil }
++        let sample = nativeSample as! CMSampleBuffer
++        guard CMSampleBufferIsValid(sample), CMSampleBufferDataIsReady(sample),
++              let description = CMSampleBufferGetFormatDescription(sample),
++              CMFormatDescriptionGetMediaType(description) == kCMMediaType_Video,
++              CMSampleBufferGetImageBuffer(sample) != nil else { return nil }
++        self.sample = sample
++    }
++
++    var presentationTimescale: Int32 { CMSampleBufferGetPresentationTimeStamp(sample).timescale }
++}
++
++final class MacTimedVideoClock: PlatformVideoClock {
++    let timebase: CMTimebase
++
++    init(_ timebase: CMTimebase) {
++        self.timebase = timebase
++    }
++
++    static func make(nativeClock: AnyObject?) -> MacTimedVideoClock? {
++        if let nativeClock {
++            if let clock = nativeClock as? MacTimedVideoClock { return clock }
++            guard CFGetTypeID(nativeClock) == CMTimebaseGetTypeID() else { return nil }
++            return MacTimedVideoClock(nativeClock as! CMTimebase)
++        }
++        var timebase: CMTimebase?
++        let status: OSStatus
++        if #available(macOS 12.0, *) {
++            status = CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase)
++        } else {
++            status = CMTimebaseCreateWithMasterClock(allocator: kCFAllocatorDefault, masterClock: CMClockGetHostTimeClock(), timebaseOut: &timebase)
++        }
++        guard status == noErr, let timebase, CMTimebaseSetRate(timebase, rate: 1) == noErr else { return nil }
++        return MacTimedVideoClock(timebase)
++    }
++
++    var nativeClock: AnyObject { timebase }
++    var position: PlatformVideoTimestamp? {
++        let time = CMTimebaseGetTime(timebase)
++        guard time.isNumeric else { return nil }
++        return PlatformVideoTimestamp(value: time.value, timescale: time.timescale, epoch: time.epoch)
++    }
++    var seconds: Double { CMTimebaseGetTime(timebase).seconds }
++    var rate: Double { CMTimebaseGetEffectiveRate(timebase) }
++
++    func position(timescale: Int32) -> Int64? {
++        guard timescale > 0 else { return nil }
++        let time = CMTimeConvertScale(CMTimebaseGetTime(timebase), timescale: timescale, method: .roundTowardZero)
++        return time.isNumeric ? time.value : nil
++    }
++
++    func attachTimer(_ timer: DispatchSourceTimer) -> Bool {
++        guard let source = timer as? DispatchSource else { return false }
++        return CMTimebaseAddTimerDispatchSource(timebase, timerSource: source) == noErr
++    }
++
++    func armTimer(_ timer: DispatchSourceTimer, duration: PlatformVideoTimestamp) -> Bool {
++        guard let source = timer as? DispatchSource else { return false }
++        let time = CMTime(value: duration.value, timescale: duration.timescale, flags: .valid, epoch: duration.epoch)
++        return CMTimebaseSetTimerDispatchSourceNextFireTime(timebase, timerSource: source, fireTime: time, flags: 0) == noErr
++    }
++
++    func removeTimer(_ timer: DispatchSourceTimer) {
++        guard let source = timer as? DispatchSource else { return }
++        _ = CMTimebaseRemoveTimerDispatchSource(timebase, timerSource: source)
++    }
++}
++
++final class MacTimedVideoSurface: PlatformTimedVideoSurface {
++    private let display = AVSampleBufferDisplayLayer()
++    private let clockLock = NSLock()
++    private var clock: MacTimedVideoClock?
++
++    init(protected: Bool, isMirror: Bool) {
++        display.videoGravity = .resizeAspect
++        if !isMirror {
++            display.actions = ["onOrderIn": NSNull(), "sublayers": NSNull(), "bounds": NSNull(), "frame": NSNull(), "position": NSNull(), "contents": NSNull(), "opacity": NSNull(), "transform": NSNull()]
++            display.backgroundColor = PlatformColor.clear.cgColor
++        }
++        setProtected(protected)
++    }
++
++    var nativeLayer: AnyObject? { display }
++    var isReadyForMoreMediaData: Bool { display.isReadyForMoreMediaData }
++    var controlClock: PlatformVideoClock? {
++        get { clockLock.withLock { clock } }
++        set {
++            let next = newValue.flatMap { ($0 as? MacTimedVideoClock) ?? MacTimedVideoClock.make(nativeClock: $0.nativeClock) }
++            clockLock.withLock {
++                display.controlTimebase = next?.timebase
++                clock = next
++            }
++        }
++    }
++
++    func setProtected(_ enabled: Bool) {
++        if #available(macOS 10.15, *) { display.preventsCapture = enabled }
++    }
++
++    func enqueue(_ sample: PlatformTimedVideoSample) {
++        guard let sample = sample as? MacTimedVideoSample else { return }
++        display.enqueue(sample.sample)
++    }
++
++    func flush() { display.flush() }
++    func flushAndRemoveImage() { display.flushAndRemoveImage() }
++    func stopRequestingMediaData() { display.stopRequestingMediaData() }
++    func requestMediaDataWhenReady(on queue: DispatchQueue, using block: @escaping @Sendable () -> Void) {
++        display.requestMediaDataWhenReady(on: queue, using: block)
++    }
++
++    func setDisplayTransform(_ transform: AffineTransform) {
++        display.setAffineTransform(CGAffineTransform(a: CGFloat(transform.m11), b: CGFloat(transform.m12), c: CGFloat(transform.m21), d: CGFloat(transform.m22), tx: CGFloat(transform.tX), ty: CGFloat(transform.tY)).inverted())
++    }
++}
+diff --git a/packages/PlatformMac/Tests/PlatformMacTests/MacTimedVideoTests.swift b/packages/PlatformMac/Tests/PlatformMacTests/MacTimedVideoTests.swift
+new file mode 100644
+index 0000000..96edd93
+--- /dev/null
++++ b/packages/PlatformMac/Tests/PlatformMacTests/MacTimedVideoTests.swift
+@@ -0,0 +1,80 @@
++import AVFoundation
++import Foundation
++import PlatformMac
++import PlatformServices
++import XCTest
++
++final class MacTimedVideoTests: XCTestCase {
++    func testClockWrapsTheExistingTimebaseWithoutChangingItsTimeOrRate() throws {
++        let platform = MacPlatform()
++        let running = try XCTUnwrap(platform.makeVideoClock(nativeClock: nil))
++        XCTAssertEqual(running.rate, 1)
++        let timebase = running.nativeClock as! CMTimebase
++        XCTAssertEqual(CMTimebaseSetRate(timebase, rate: 0), noErr)
++        XCTAssertEqual(CMTimebaseSetTime(timebase, time: CMTime(value: -1001, timescale: 30000)), noErr)
++        let wrapped = try XCTUnwrap(platform.makeVideoClock(nativeClock: timebase))
++        XCTAssertTrue(wrapped.nativeClock === timebase)
++        XCTAssertEqual(wrapped.rate, 0)
++        XCTAssertEqual(wrapped.seconds, -1001.0 / 30000, accuracy: 0.000001)
++        XCTAssertEqual(wrapped.position, PlatformVideoTimestamp(value: -1001, timescale: 30000))
++        XCTAssertEqual(wrapped.position(timescale: 48000), -1601)
++        XCTAssertNil(wrapped.position(timescale: 0))
++        XCTAssertNil(platform.makeVideoClock(nativeClock: NSObject()))
++    }
++
++    func testMainAndMirrorKeepTheSameClockAndNativeProtection() throws {
++        let platform = MacPlatform()
++        let main = try XCTUnwrap(platform.makeTimedVideoSurface(protected: true, isMirror: false))
++        let mirror = try XCTUnwrap(platform.makeTimedVideoSurface(protected: true, isMirror: true))
++        let display = try XCTUnwrap(main.nativeLayer as? AVSampleBufferDisplayLayer)
++        let reflected = try XCTUnwrap(mirror.nativeLayer as? AVSampleBufferDisplayLayer)
++        XCTAssertEqual(display.videoGravity, .resizeAspect)
++        XCTAssertEqual(reflected.videoGravity, .resizeAspect)
++        XCTAssertTrue(display.actions?["transform"] is NSNull)
++        XCTAssertFalse(reflected.actions?["transform"] is NSNull)
++        if #available(macOS 10.15, *) {
++            XCTAssertTrue(display.preventsCapture)
++            XCTAssertTrue(reflected.preventsCapture)
++            main.setProtected(false)
++            XCTAssertFalse(display.preventsCapture)
++            XCTAssertTrue(reflected.preventsCapture)
++        }
++        let clock = try XCTUnwrap(platform.makeVideoClock(nativeClock: nil))
++        main.controlClock = clock
++        mirror.controlClock = clock
++        XCTAssertTrue(main.controlClock === mirror.controlClock)
++        XCTAssertTrue(display.controlTimebase === reflected.controlTimebase)
++        let transform = AffineTransform(m11: 0, m12: 1, m21: -1, m22: 0, tX: 30, tY: 10)
++        main.setDisplayTransform(transform)
++        mirror.setDisplayTransform(transform)
++        let expected = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 30, ty: 10).inverted()
++        XCTAssertEqual(display.affineTransform(), expected)
++        XCTAssertEqual(reflected.affineTransform(), expected)
++        main.stopRequestingMediaData()
++        main.flushAndRemoveImage()
++        main.controlClock = nil
++        mirror.flush()
++        mirror.controlClock = nil
++        XCTAssertNil(display.controlTimebase)
++        XCTAssertNil(reflected.controlTimebase)
++    }
++
++    func testOnlyDecodedVideoSamplesAreAccepted() throws {
++        let platform = MacPlatform()
++        XCTAssertNil(platform.makeTimedVideoSample(nativeSample: NSObject()))
++        var buffer: CVPixelBuffer?
++        XCTAssertEqual(CVPixelBufferCreate(nil, 4, 4, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
++        let pixel = try XCTUnwrap(buffer)
++        XCTAssertNil(platform.makeTimedVideoSample(nativeSample: pixel))
++        var format: CMVideoFormatDescription?
++        XCTAssertEqual(CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixel, formatDescriptionOut: &format), noErr)
++        var sample: CMSampleBuffer?
++        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: CMTime(value: 1001, timescale: 30000), decodeTimeStamp: .invalid)
++        XCTAssertEqual(CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: pixel, formatDescription: try XCTUnwrap(format), sampleTiming: &timing, sampleBufferOut: &sample), noErr)
++        let wrapped = try XCTUnwrap(platform.makeTimedVideoSample(nativeSample: try XCTUnwrap(sample)))
++        XCTAssertEqual(wrapped.presentationTimescale, 30000)
++        let surface = try XCTUnwrap(platform.makeTimedVideoSurface(protected: true, isMirror: false))
++        surface.enqueue(wrapped)
++        surface.flushAndRemoveImage()
++    }
++}
+diff --git a/packages/PlatformServices/Sources/PlatformServices/Platform.swift b/packages/PlatformServices/Sources/PlatformServices/Platform.swift
+index ce6d435..9041a94 100644
+--- a/packages/PlatformServices/Sources/PlatformServices/Platform.swift
++++ b/packages/PlatformServices/Sources/PlatformServices/Platform.swift
+@@ -16,6 +16,9 @@ public protocol PlatformServicing: AnyObject {
+     var filePanels: PlatformFilePanels { get }
+     var filePreviews: PlatformFilePreviews? { get }
+     func makeExternalVideoPlayer() -> PlatformExternalVideoPlayer?
++    func makeTimedVideoSurface(protected: Bool, isMirror: Bool) -> PlatformTimedVideoSurface?
++    func makeVideoClock(nativeClock: AnyObject?) -> PlatformVideoClock?
++    func makeTimedVideoSample(nativeSample: AnyObject) -> PlatformTimedVideoSample?
+     func makeAACEncoder(_ configuration: PlatformAACEncoderConfiguration) -> PlatformAACEncoder?
+     var sharing: PlatformSharing { get }
+     var mediaControls: PlatformMediaControls { get }
+@@ -103,6 +106,9 @@ public extension PlatformServicing {
+     var biometricsAvailable: Bool { false }
+     var filePreviews: PlatformFilePreviews? { nil }
+     func makeExternalVideoPlayer() -> PlatformExternalVideoPlayer? { nil }
++    func makeTimedVideoSurface(protected: Bool, isMirror: Bool) -> PlatformTimedVideoSurface? { nil }
++    func makeVideoClock(nativeClock: AnyObject?) -> PlatformVideoClock? { nil }
++    func makeTimedVideoSample(nativeSample: AnyObject) -> PlatformTimedVideoSample? { nil }
+     func makeMapView(accessibilityLabel: String) -> PlatformMapView? { nil }
+     func makeWidgetStage(content: AnyObject, origin: CGPoint, canvasSize: CGSize, scale: CGFloat) -> PlatformWidgetStage? { nil }
+     func makeAACEncoder(_ configuration: PlatformAACEncoderConfiguration) -> PlatformAACEncoder? { nil }
+diff --git a/packages/PlatformServices/Sources/PlatformServices/PlatformTimedVideo.swift b/packages/PlatformServices/Sources/PlatformServices/PlatformTimedVideo.swift
+new file mode 100644
+index 0000000..5c55c38
+--- /dev/null
++++ b/packages/PlatformServices/Sources/PlatformServices/PlatformTimedVideo.swift
+@@ -0,0 +1,72 @@
++import Foundation
++
++public struct PlatformVideoTimestamp: Comparable, Sendable {
++    public static let zero = Self()
++
++    public let value: Int64
++    public let timescale: Int32
++    public let epoch: Int64
++
++    private init() {
++        value = 0
++        timescale = 1
++        epoch = 0
++    }
++
++    public init?(value: Int64, timescale: Int32, epoch: Int64 = 0) {
++        guard timescale > 0 else { return nil }
++        self.value = value
++        self.timescale = timescale
++        self.epoch = epoch
++    }
++
++    public var seconds: Double { Double(value) / Double(timescale) }
++
++    public func convertedValue(timescale: Int32) -> Int64? {
++        guard timescale > 0 else { return nil }
++        let product = value.magnitude.multipliedFullWidth(by: UInt64(timescale))
++        let divisor = UInt64(self.timescale)
++        guard product.high < divisor else { return nil }
++        let magnitude = divisor.dividingFullWidth(product).quotient
++        if value < 0, magnitude == Int64.min.magnitude { return .min }
++        guard let result = Int64(exactly: magnitude) else { return nil }
++        return value < 0 ? -result : result
++    }
++
++    public static func == (lhs: Self, rhs: Self) -> Bool {
++        lhs.epoch == rhs.epoch && lhs.value.multipliedFullWidth(by: Int64(rhs.timescale)) == rhs.value.multipliedFullWidth(by: Int64(lhs.timescale))
++    }
++
++    public static func < (lhs: Self, rhs: Self) -> Bool {
++        if lhs.epoch != rhs.epoch { return lhs.epoch < rhs.epoch }
++        return lhs.value.multipliedFullWidth(by: Int64(rhs.timescale)) < rhs.value.multipliedFullWidth(by: Int64(lhs.timescale))
++    }
++}
++
++public protocol PlatformTimedVideoSample: AnyObject {
++    var presentationTimescale: Int32 { get }
++}
++
++public protocol PlatformVideoClock: AnyObject {
++    var nativeClock: AnyObject { get }
++    var position: PlatformVideoTimestamp? { get }
++    var seconds: Double { get }
++    var rate: Double { get }
++    func position(timescale: Int32) -> Int64?
++    func attachTimer(_ timer: DispatchSourceTimer) -> Bool
++    func armTimer(_ timer: DispatchSourceTimer, duration: PlatformVideoTimestamp) -> Bool
++    func removeTimer(_ timer: DispatchSourceTimer)
++}
++
++public protocol PlatformTimedVideoSurface: AnyObject {
++    var nativeLayer: AnyObject? { get }
++    var isReadyForMoreMediaData: Bool { get }
++    var controlClock: PlatformVideoClock? { get set }
++    func setProtected(_ enabled: Bool)
++    func enqueue(_ sample: PlatformTimedVideoSample)
++    func flush()
++    func flushAndRemoveImage()
++    func stopRequestingMediaData()
++    func requestMediaDataWhenReady(on queue: DispatchQueue, using block: @escaping @Sendable () -> Void)
++    func setDisplayTransform(_ transform: AffineTransform)
++}
+diff --git a/packages/PlatformServices/Tests/PlatformServicesTests/PlatformTimedVideoTests.swift b/packages/PlatformServices/Tests/PlatformServicesTests/PlatformTimedVideoTests.swift
+new file mode 100644
+index 0000000..c8ae040
+--- /dev/null
++++ b/packages/PlatformServices/Tests/PlatformServicesTests/PlatformTimedVideoTests.swift
+@@ -0,0 +1,46 @@
++import Foundation
++import PlatformServices
++import XCTest
++
++final class PlatformTimedVideoTests: XCTestCase {
++    func testTimestampsCompareExactlyAcrossDifferentScalesAndEpochs() throws {
++        let half = try XCTUnwrap(PlatformVideoTimestamp(value: 1, timescale: 2))
++        XCTAssertEqual(half, PlatformVideoTimestamp(value: 50, timescale: 100))
++        XCTAssertEqual(half.seconds, 0.5)
++        XCTAssertGreaterThan(half, .zero)
++        XCTAssertLessThan(try XCTUnwrap(PlatformVideoTimestamp(value: -1, timescale: 2)), .zero)
++        XCTAssertGreaterThan(try XCTUnwrap(PlatformVideoTimestamp(value: .min, timescale: .max, epoch: 1)), half)
++        XCTAssertLessThan(try XCTUnwrap(PlatformVideoTimestamp(value: .max, timescale: 1, epoch: -1)), .zero)
++        let largest = try XCTUnwrap(PlatformVideoTimestamp(value: .max, timescale: .max))
++        let previous = try XCTUnwrap(PlatformVideoTimestamp(value: .max - 1, timescale: .max))
++        XCTAssertGreaterThan(largest, previous)
++        XCTAssertNil(PlatformVideoTimestamp(value: 1, timescale: 0))
++        XCTAssertNil(PlatformVideoTimestamp(value: 1, timescale: -1))
++    }
++
++    func testScaleConversionRoundsTowardZeroWithoutOverflow() throws {
++        let positive = try XCTUnwrap(PlatformVideoTimestamp(value: 1001, timescale: 30000))
++        let negative = try XCTUnwrap(PlatformVideoTimestamp(value: -1001, timescale: 30000))
++        XCTAssertEqual(positive.convertedValue(timescale: 48000), 1601)
++        XCTAssertEqual(negative.convertedValue(timescale: 48000), -1601)
++        XCTAssertEqual(positive.convertedValue(timescale: 1), 0)
++        XCTAssertEqual(negative.convertedValue(timescale: 1), 0)
++        XCTAssertNil(positive.convertedValue(timescale: 0))
++        XCTAssertNil(negative.convertedValue(timescale: -1))
++        let max = try XCTUnwrap(PlatformVideoTimestamp(value: .max, timescale: .max))
++        let min = try XCTUnwrap(PlatformVideoTimestamp(value: .min, timescale: .max))
++        XCTAssertEqual(max.convertedValue(timescale: .max), Int64.max)
++        XCTAssertEqual(min.convertedValue(timescale: .max), Int64.min)
++        XCTAssertNil(try XCTUnwrap(PlatformVideoTimestamp(value: .max, timescale: 1)).convertedValue(timescale: 2))
++        XCTAssertNil(try XCTUnwrap(PlatformVideoTimestamp(value: .min, timescale: 1)).convertedValue(timescale: 2))
++    }
++
++    func testHeadlessPlatformDoesNotCreateANativePresentationBackend() {
++        let platform = Platform.headless()
++        XCTAssertNil(platform.makeTimedVideoSurface(protected: true, isMirror: false))
++        XCTAssertNil(platform.makeTimedVideoSurface(protected: false, isMirror: true))
++        XCTAssertNil(platform.makeVideoClock(nativeClock: nil))
++        XCTAssertNil(platform.makeVideoClock(nativeClock: NSObject()))
++        XCTAssertNil(platform.makeTimedVideoSample(nativeSample: NSObject()))
++    }
++}
+diff --git a/packages/TelegramMedia/GIFTiming/GIFPresentation.swift b/packages/TelegramMedia/GIFTiming/GIFPresentation.swift
+new file mode 100644
+index 0000000..49c6839
+--- /dev/null
++++ b/packages/TelegramMedia/GIFTiming/GIFPresentation.swift
+@@ -0,0 +1,95 @@
++public enum GIFFrameOutput<Sample> {
++    case value(Sample?)
++    case waiting
++    case end
++    case failed
++}
++
++public enum GIFPumpResult: Equatable {
++    case blocked
++    case failed
++    case stale
++}
++
++public enum GIFFramePump {
++    public static func run<Sample>(
++        isCurrent: () -> Bool,
++        isReady: () -> Bool,
++        next: () -> GIFFrameOutput<Sample>,
++        setWaiting: (Bool) -> Void,
++        markRewind: () -> Void,
++        clock: () -> GIFLoopClock,
++        present: (Sample) -> Void,
++        mirrorReady: () -> Bool,
++        presentMirror: (Sample) -> Void,
++        restart: () -> Bool
++    ) -> GIFPumpResult {
++        guard isCurrent() else { return .stale }
++        var restarted = false
++        while true {
++            while !clock().ended, isReady() {
++                guard isCurrent() else { return .stale }
++                var output = next()
++                guard isCurrent() else { return .stale }
++                if case .waiting = output {
++                    setWaiting(true)
++                    guard isCurrent() else { return .stale }
++                    output = next()
++                }
++                guard isCurrent() else { return .stale }
++                switch output {
++                case let .value(sample):
++                    setWaiting(false)
++                    guard isCurrent() else { return .stale }
++                    markRewind()
++                    guard isCurrent() else { return .stale }
++                    if let sample {
++                        present(sample)
++                        if isCurrent(), mirrorReady(), isCurrent() { presentMirror(sample) }
++                    }
++                case .waiting:
++                    return .blocked
++                case .end:
++                    setWaiting(false)
++                    guard isCurrent() else { return .stale }
++                    markRewind()
++                    guard isCurrent() else { return .stale }
++                    clock().finishDecoding()
++                case .failed:
++                    setWaiting(false)
++                    return isCurrent() ? .failed : .stale
++                }
++            }
++            guard isCurrent() else { return .stale }
++            guard !restarted, clock().readyToLoop else { return .blocked }
++            let didRestart = restart()
++            guard isCurrent() else { return .stale }
++            guard didRestart else { return .failed }
++            restarted = true
++        }
++    }
++}
++
++public enum GIFPresentationPolicy {
++    public static func seek<Time>(
++        position: Time?,
++        isPositive: (Time) -> Bool,
++        zero: Time,
++        needsRewind: inout Bool
++    ) -> Time? {
++        if let position, isPositive(position) {
++            needsRewind = true
++            return position
++        }
++        let rewind = needsRewind
++        needsRewind = false
++        return rewind ? zero : nil
++    }
++
++    public static func tickIndex(ticks: [Int64], index: Int, position: Int64) -> Int {
++        var index = min(max(index, 0), ticks.count)
++        if index > 0, ticks[index - 1] > position { index = 0 }
++        while index < ticks.count, ticks[index] <= position { index += 1 }
++        return index
++    }
++}
+diff --git a/packages/TelegramMedia/Package.swift b/packages/TelegramMedia/Package.swift
+index c462d2b..a4d7c82 100644
+--- a/packages/TelegramMedia/Package.swift
++++ b/packages/TelegramMedia/Package.swift
+@@ -96,7 +96,9 @@ let package = Package(
+         .testTarget(
+             name: "TelegramMediaTests",
+             dependencies: [
+-                "TelegramMedia",
++                "TelegramMedia", "GIFTiming",
++                .product(name: "LoomUI", package: "Loom"),
++                .product(name: "PlatformMac", package: "PlatformMac"),
+                 .product(name: "ImageDecodeServer", package: "ImageDecodeXPC"),
+                 .product(name: "LockdownMode", package: "LockdownMode"),
+                 .product(name: "MediaDecodeServer", package: "MediaDecodeXPC"),
+diff --git a/packages/TelegramMedia/Sources/GIFPlayer/GIFPlayerView.swift b/packages/TelegramMedia/Sources/GIFPlayer/GIFPlayerView.swift
+index e89765c..091e774 100644
+--- a/packages/TelegramMedia/Sources/GIFPlayer/GIFPlayerView.swift
++++ b/packages/TelegramMedia/Sources/GIFPlayer/GIFPlayerView.swift
+@@ -5,9 +5,7 @@ import Foundation
+ import PlatformServices; import FoundationUtils
+ import LoomUI
+ import LoomCore
+-import AVFoundation
+ import SwiftSignalKit
+-import ObjcUtils
+ import MediaDecodeXPC
+ 
+ let sampleBufferQueue = DispatchQueue(label: "sampleBufferQueue", qos: .default, attributes: [])
+@@ -29,18 +27,19 @@ public struct AVGifData : ValueEquatable {
+ }
+ 
+ public final class GIFPlayerMirror: LoomLayerProvider {
+-    fileprivate let display = AVSampleBufferDisplayLayer()
+-    public var nativeContent: LoomHostLayer { display }
++    fileprivate let display: (any PlatformTimedVideoSurface)?
++    public let nativeContent: LoomHostLayer
+     public init(protected: Bool) {
+-        if protected, #available(macOS 10.15, *) { display.preventsCapture = true }
+-        display.videoGravity = .resizeAspect
++        let display = Platform.current.makeTimedVideoSurface(protected: protected, isMirror: true)
++        self.display = display
++        nativeContent = (display?.nativeLayer as? LoomHostLayer) ?? SimpleLayer()
+     }
+     public func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+ }
+ 
+-public final class GIFPlayerSurface {
+-    public var layer: AVSampleBufferDisplayLayer { sampleLayer }
+-    private let sampleLayer = AVSampleBufferDisplayLayer()
++public final class GIFPlayerSurface: LoomLayerProvider {
++    public let nativeContent: LoomHostLayer
++    private let sampleSurface: (any PlatformTimedVideoSurface)?
+     private var link: LoomFrameLink?
+     private let ticks: [Int64]
+     private let onIndex: ((Int) -> Void)?
+@@ -49,34 +48,37 @@ public final class GIFPlayerSurface {
+     private let _data: Atomic<AVGifData?> = Atomic(value: nil)
+     private let _generation: Atomic<UInt64> = Atomic(value: 0)
+     private let retryGate = GIFRetryGate()
+-    
++
+     public init(mirror: GIFPlayerMirror? = nil, ticks: [Int64] = [], onIndex: ((Int) -> Void)? = nil) {
+         self.ticks = ticks
+         self.onIndex = onIndex
++        let surface = Platform.current.makeTimedVideoSurface(protected: false, isMirror: false)
++        sampleSurface = surface
++        nativeContent = (surface?.nativeLayer as? LoomHostLayer) ?? SimpleLayer()
+         playback.mirror = mirror?.display
+-        if ticks.last ?? 0 > 0 { playback.scale = Atomic(value: CMTimeScale(0)) }
+-        sampleLayer.actions = ["onOrderIn":NSNull(),"sublayers":NSNull(),"bounds":NSNull(),"frame":NSNull(),"position":NSNull(),"contents":NSNull(),"opacity":NSNull(), "transform": NSNull()
+-        ]
+-        sampleLayer.videoGravity = .resizeAspect
+-        sampleLayer.backgroundColor = PlatformColor.clear.cgColor
++        if ticks.last ?? 0 > 0 { playback.scale = Atomic(value: Int32(0)) }
+     }
+-    
+-    public var controlTimebase: CMTimebase? { sampleLayer.controlTimebase }
++
++    public func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {
++        if nativeContent.frame.size != size { nativeContent.frame = CGRect(origin: .zero, size: size) }
++    }
++
++    public var controlTimebase: AnyObject? { sampleSurface?.controlClock?.nativeClock }
++    public func setProtected(_ protected: Bool) { sampleSurface?.setProtected(protected) }
+     public func allowImmediateRetry() { retryGate.allowImmediateRetry() }
+ 
+     private func tick() {
+-        guard let timebase = controlTimebase, let scale = playback.scale?.with({ $0 }), scale > 0 else { return }
+-        let now = CMTimeConvertScale(CMTimebaseGetTime(timebase), timescale: scale, method: .roundTowardZero)
+-        guard now.isNumeric else { return }
++        guard let clock = sampleSurface?.controlClock, let scale = playback.scale?.with({ $0 }), scale > 0,
++              let position = clock.position(timescale: scale) else { return }
+         let old = index
+-        if index > 0, ticks[index - 1] > now.value { index = 0 }
+-        while index < ticks.count && ticks[index] <= now.value { index += 1 }
++        index = GIFPresentationPolicy.tickIndex(ticks: ticks, index: index, position: position)
+         if index != old { onIndex?(index) }
+     }
+-    
+-    public func set(data: AVGifData?, timebase:CMTimebase? = nil) -> Void {
++
++    public func set(data: AVGifData?, timebase: AnyObject? = nil) {
+         assert(Thread.isMainThread)
+-      
++        guard let surface = sampleSurface else { return }
++
+         let changed = data != _data.swap(data)
+         let retry = data.map { retryGate.hasFailed($0) } ?? false
+         if changed || retry {
+@@ -88,8 +90,18 @@ public final class GIFPlayerSurface {
+                 if data == nil, index != 0 { index = 0; onIndex?(0) }
+             }
+             let generation = _generation.modify { $0 &+ 1 }
+-            let requestedTimebase = data?.swapOnComplete == true ? controlTimebase : timebase
+-            let layer = sampleLayer
++            let requestedClock: (any PlatformVideoClock)?
++            let validClock: Bool
++            if data?.swapOnComplete == true {
++                requestedClock = surface.controlClock
++                validClock = true
++            } else if let timebase {
++                requestedClock = (timebase as? any PlatformVideoClock) ?? Platform.current.makeVideoClock(nativeClock: timebase)
++                validClock = requestedClock != nil
++            } else {
++                requestedClock = nil
++                validClock = true
++            }
+             let isCurrent = { [current = _generation] in current.with { $0 } == generation }
+             let finishFailure = { [weak self, retryGate, playback] in
+                 guard isCurrent() else { return }
+@@ -100,40 +112,50 @@ public final class GIFPlayerSurface {
+                         self?.link?.invalidate()
+                     }
+                 }
+-                stopPlayback(playback, layer: layer)
++                stopPlayback(playback, layer: surface)
+             }
+             sampleBufferQueue.async { [playback] in
+                 guard isCurrent() else { return }
+-                stopPlayback(playback, layer: layer)
+-                playback.timebase = requestedTimebase
+-                guard let data = data else { return }
++                stopPlayback(playback, layer: surface)
++                guard let data else { return }
++                guard validClock else { return finishFailure() }
++                playback.timebase = requestedClock
+                 playback.stopped = false
+                 _ = playback.swapNext.swap(true)
+                 IsolatedVideoSource.open(path: data.path, hardware: true, capacity: 4, isCancelled: { !isCurrent() }) { source in
+                     sampleBufferQueue.async {
+                         guard isCurrent(), !playback.stopped else { return }
+                         guard let source else { return finishFailure() }
+-                        startPlayback(playback, source: source, layer: layer, queue: sampleBufferQueue, isCurrent: isCurrent, failure: finishFailure)
++                        startPlayback(playback, source: source, layer: surface, queue: sampleBufferQueue, isCurrent: isCurrent, failure: finishFailure)
+                     }
+                 }
+             }
+         }
+     }
+-    
+-    public func reset(with timebase:CMTimebase? = nil, _ resetImage: Bool = true) {
++
++    public func reset(with timebase: AnyObject? = nil, _ resetImage: Bool = true) {
++        guard let surface = sampleSurface else { return }
++        let clock = timebase.flatMap { ($0 as? any PlatformVideoClock) ?? Platform.current.makeVideoClock(nativeClock: $0) }
++        let validClock = timebase == nil || clock != nil
+         let generation = _generation.with { $0 }
+-        sampleBufferQueue.async { [current = _generation, layer = sampleLayer, playback] in
++        sampleBufferQueue.async { [current = _generation, playback] in
+             guard current.with({ $0 }) == generation else { return }
+-            resetPlayback(playback, layer: layer, timebase: timebase, resetImage: resetImage)
++            guard validClock else {
++                stopPlayback(playback, layer: surface)
++                return
++            }
++            resetPlayback(playback, layer: surface, timebase: clock, resetImage: resetImage)
+         }
+     }
+-    
++
+     deinit {
+         link?.invalidate()
+         _ = _generation.modify { $0 &+ 1 }
+         _ = _data.swap(nil)
+-        sampleBufferQueue.async { [layer = sampleLayer, playback] in
+-            stopPlayback(playback, layer: layer)
++        if let surface = sampleSurface {
++            sampleBufferQueue.async { [playback] in
++                stopPlayback(playback, layer: surface)
++            }
+         }
+     }
+ }
+@@ -143,8 +165,8 @@ public final class GIFPlayer: LoomLayerProvider {
+     public let surface: GIFPlayerSurface
+     public let thumbnailLayer = LoomImageLoad()
+     
+-    public var sampleBufferLayer: AVSampleBufferDisplayLayer {
+-        return surface.layer
++    public var sampleBufferLayer: LoomHostLayer {
++        return surface.nativeContent
+     }
+     
+     public let nativeContent: LoomHostLayer = SimpleLayer()
+@@ -165,7 +187,7 @@ public final class GIFPlayer: LoomLayerProvider {
+         self.surface = surface
+         if protected, #available(macOS 10.15, *) {
+             thumbnailLayer.preventsCapture = true
+-            surface.layer.preventsCapture = true
++            surface.setProtected(true)
+         }
+         layer.disableActions()
+         layer.addSublayer(thumbnailLayer.layer)
+@@ -186,11 +208,11 @@ public final class GIFPlayer: LoomLayerProvider {
+         thumbnailLayer.clear()
+     }
+     
+-    public func set(data: AVGifData?, timebase: CMTimebase? = nil) -> Void {
++    public func set(data: AVGifData?, timebase: AnyObject? = nil) -> Void {
+         surface.set(data: data, timebase: timebase)
+     }
+     
+-    public func reset(with timebase: CMTimebase? = nil, _ resetImage: Bool = true) {
++    public func reset(with timebase: AnyObject? = nil, _ resetImage: Bool = true) {
+         surface.reset(with: timebase, resetImage)
+     }
+     
+@@ -254,29 +276,33 @@ final class GIFRetryGate {
+     }
+ }
+ 
+-enum GIFFrameOutput {
+-    case value(CMSampleBuffer?)
+-    case waiting
+-    case end
+-    case failed
+-}
+-
+ protocol GIFPlaybackSource: AnyObject {
+-    var duration: CMTime { get }
+-    var displayTransform: CGAffineTransform { get }
+-    func takeNextFrame() -> GIFFrameOutput
+-    func seek(to time: CMTime)
++    var duration: PlatformVideoTimestamp? { get }
++    var displayTransform: AffineTransform { get }
++    func takeNextFrame() -> GIFFrameOutput<any PlatformTimedVideoSample>
++    func seek(to time: PlatformVideoTimestamp)
+     func setOnAvailable(_ callback: (() -> Void)?)
+ }
+ 
+ extension IsolatedVideoSource: GIFPlaybackSource {
+-    var duration: CMTime { info.duration }
+-    var displayTransform: CGAffineTransform { info.displayTransform }
++    var duration: PlatformVideoTimestamp? {
++        PlatformVideoTimestamp(value: info.durationValue, timescale: info.durationTimescale)
++    }
+ 
+-    func takeNextFrame() -> GIFFrameOutput {
++    var displayTransform: AffineTransform {
++        guard let m = info.displayMatrix else { return AffineTransform(rotationByRadians: info.rotationRadians) }
++        return AffineTransform(m11: m.a, m12: m.b, m21: m.c, m22: m.d, tX: m.tx, tY: m.ty)
++    }
++
++    func seek(to time: PlatformVideoTimestamp) {
++        seek(toTimestamp: MediaDecodeTimestamp(value: time.value, timescale: time.timescale, epoch: time.epoch))
++    }
++
++    func takeNextFrame() -> GIFFrameOutput<any PlatformTimedVideoSample> {
+         switch takeFrame(loop: false) {
+         case let .value(frame):
+-            return .value(isolatedMediaTrackFrame(frame, filterFrames: filterFrames)?.sampleBuffer)
++            guard let sample = isolatedMediaTrackFrame(frame, filterFrames: filterFrames)?.sampleBuffer else { return .value(nil) }
++            return .value(Platform.current.makeTimedVideoSample(nativeSample: sample))
+         case .waiting: return .waiting
+         case .end: return .end
+         case .failed: return .failed
+@@ -284,32 +310,24 @@ extension IsolatedVideoSource: GIFPlaybackSource {
+     }
+ }
+ 
+-protocol GIFDisplayTarget: AnyObject {
+-    var isReadyForMoreMediaData: Bool { get }
+-    var controlTimebase: CMTimebase? { get set }
+-    func enqueue(_ sampleBuffer: CMSampleBuffer)
+-    func flush()
+-    func flushAndRemoveImage()
+-    func stopRequestingMediaData()
+-    func requestMediaDataWhenReady(on queue: DispatchQueue, using block: @escaping @Sendable () -> Void)
+-    func setAffineTransform(_ m: CGAffineTransform)
+-}
+-
+-extension AVSampleBufferDisplayLayer: GIFDisplayTarget {}
+-
+ final class GIFPlaybackState {
+-    var mirror: (any GIFDisplayTarget)?
+-    var scale: Atomic<CMTimeScale>?
++    var mirror: (any PlatformTimedVideoSurface)?
++    var scale: Atomic<Int32>?
+     var source: (any GIFPlaybackSource)?
+-    var timebase: CMTimebase?
++    var timebase: (any PlatformVideoClock)?
+     var timer: DispatchSourceTimer?
+     var clock = GIFLoopClock(duration: 0)
+     let swapNext = Atomic<Bool>(value: true)
+     let waitingForData = Atomic<Bool>(value: false)
++    let makeClock: () -> (any PlatformVideoClock)?
+     var stopped = true
+     var ended: Bool { clock.ended }
+     var needsRewind = false
+     var feed: (() -> Void)?
++
++    init(makeClock: @escaping () -> (any PlatformVideoClock)? = { Platform.current.makeVideoClock(nativeClock: nil) }) {
++        self.makeClock = makeClock
++    }
+ }
+ 
+ func removeLoopTimer(_ playback: GIFPlaybackState) {
+@@ -318,7 +336,7 @@ func removeLoopTimer(_ playback: GIFPlaybackState) {
+     playback.timer = nil
+ }
+ 
+-func resetPlayback(_ playback: GIFPlaybackState, layer: any GIFDisplayTarget, timebase: CMTimebase?, resetImage: Bool) {
++func resetPlayback(_ playback: GIFPlaybackState, layer: any PlatformTimedVideoSurface, timebase: (any PlatformVideoClock)?, resetImage: Bool) {
+     if resetImage { layer.flushAndRemoveImage(); playback.mirror?.flushAndRemoveImage() }
+     else { layer.flush(); playback.mirror?.flush() }
+     _ = playback.swapNext.swap(true)
+@@ -326,16 +344,16 @@ func resetPlayback(_ playback: GIFPlaybackState, layer: any GIFDisplayTarget, ti
+     playback.feed?()
+ }
+ 
+-func stopPlayback(_ playback: GIFPlaybackState, layer: any GIFDisplayTarget) {
++func stopPlayback(_ playback: GIFPlaybackState, layer: any PlatformTimedVideoSurface) {
+     playback.stopped = true
+     playback.feed = nil
+     _ = playback.waitingForData.swap(false)
+     layer.stopRequestingMediaData()
+     removeLoopTimer(playback)
+-    layer.controlTimebase = nil
++    layer.controlClock = nil
+     layer.flushAndRemoveImage()
+     playback.mirror?.flushAndRemoveImage()
+-    playback.mirror?.controlTimebase = nil
++    playback.mirror?.controlClock = nil
+     playback.source?.setOnAvailable(nil)
+     playback.source = nil
+     playback.timebase = nil
+@@ -343,15 +361,16 @@ func stopPlayback(_ playback: GIFPlaybackState, layer: any GIFDisplayTarget) {
+     _ = playback.swapNext.swap(false)
+ }
+ 
+-func startPlayback(_ playback: GIFPlaybackState, source: any GIFPlaybackSource, layer: any GIFDisplayTarget, queue: DispatchQueue, isCurrent: @escaping () -> Bool, failure: @escaping () -> Void) {
++func startPlayback(_ playback: GIFPlaybackState, source: any GIFPlaybackSource, layer: any PlatformTimedVideoSurface, queue: DispatchQueue, isCurrent: @escaping () -> Bool, failure: @escaping () -> Void) {
+     playback.source = source
+     playback.feed = { [weak playback, weak layer] in
+         guard let playback, let layer else { return }
+         feedPlayback(playback, layer: layer, queue: queue, isCurrent: isCurrent, failure: failure)
+     }
+     source.setOnAvailable { [weak playback, weak layer] in
+-        guard let playback, let layer, playback.waitingForData.swap(false) else { return }
+         queue.async {
++            guard let playback, let layer, isCurrent(), !playback.stopped,
++                  playback.waitingForData.swap(false) else { return }
+             feedPlayback(playback, layer: layer, queue: queue, isCurrent: isCurrent, failure: failure)
+         }
+     }
+@@ -361,94 +380,64 @@ func startPlayback(_ playback: GIFPlaybackState, source: any GIFPlaybackSource,
+     })
+ }
+ 
+-func feedPlayback(_ playback: GIFPlaybackState, layer: any GIFDisplayTarget, queue: DispatchQueue, isCurrent: @escaping () -> Bool, failure: @escaping () -> Void) {
+-    guard isCurrent(), !playback.stopped, let source = playback.source else { return }
+-    if playback.swapNext.swap(false) {
+-        guard restartPlayback(playback, source: source, layer: layer, queue: queue) else {
+-            failure()
+-            return
+-        }
++func feedPlayback(_ playback: GIFPlaybackState, layer: any PlatformTimedVideoSurface, queue: DispatchQueue, isCurrent: @escaping () -> Bool, failure: @escaping () -> Void) {
++    let current = { isCurrent() && !playback.stopped }
++    guard current(), let source = playback.source else { return }
++    let restart = {
++        guard current(), restartPlayback(playback, source: source, layer: layer, queue: queue), current() else { return false }
+         layer.flush()
++        return true
+     }
+-    var restarted = false
+-    while true {
+-        while !playback.ended, layer.isReadyForMoreMediaData {
+-            var next = source.takeNextFrame()
+-            if case .waiting = next {
+-                _ = playback.waitingForData.swap(true)
+-                next = source.takeNextFrame()
+-            }
+-            switch next {
+-            case let .value(sampleBuffer):
+-                _ = playback.waitingForData.swap(false)
+-                playback.needsRewind = true
+-                if let sampleBuffer {
+-                    _ = playback.scale?.swap(CMSampleBufferGetPresentationTimeStamp(sampleBuffer).timescale)
+-                    layer.enqueue(sampleBuffer)
+-                    if let mirror = playback.mirror, mirror.isReadyForMoreMediaData { mirror.enqueue(sampleBuffer) }
+-                }
+-            case .waiting: return
+-            case .end:
+-                _ = playback.waitingForData.swap(false)
+-                playback.needsRewind = true
+-                playback.clock.finishDecoding()
+-            case .failed:
+-                _ = playback.waitingForData.swap(false)
+-                failure()
+-                return
+-            }
+-        }
+-        if !restarted, playback.clock.readyToLoop {
+-            guard restartPlayback(playback, source: source, layer: layer, queue: queue) else {
+-                failure()
+-                return
+-            }
+-            restarted = true
+-            layer.flush()
+-            continue
++    if playback.swapNext.swap(false) {
++        guard restart() else {
++            if current() { failure() }
++            return
+         }
+-        return
+     }
++    let result = GIFFramePump.run(
++        isCurrent: current,
++        isReady: { layer.isReadyForMoreMediaData },
++        next: source.takeNextFrame,
++        setWaiting: { _ = playback.waitingForData.swap($0) },
++        markRewind: { playback.needsRewind = true },
++        clock: { playback.clock },
++        present: { sample in
++            _ = playback.scale?.swap(sample.presentationTimescale)
++            layer.enqueue(sample)
++        },
++        mirrorReady: { playback.mirror?.isReadyForMoreMediaData == true },
++        presentMirror: { playback.mirror?.enqueue($0) },
++        restart: restart
++    )
++    if result == .failed, current() { failure() }
+ }
+ 
+-func startGIFTimebase(_ requested: CMTimebase?, needsRewind: inout Bool, seek: (CMTime) -> Void) -> CMTimebase? {
+-    let timebase: CMTimebase
+-    let start: CMTime
+-    if let requested {
+-        timebase = requested
+-        start = CMTimebaseGetTime(requested)
+-    } else {
+-        guard let createdTimebase = createTimebase()?.takeRetainedValue() else {
+-            return nil
+-        }
+-        CMTimebaseSetRate(createdTimebase, rate: 1.0)
+-        timebase = createdTimebase
+-        start = .zero
++func startGIFTimebase(_ requested: (any PlatformVideoClock)?, needsRewind: inout Bool,
++                      makeClock: () -> (any PlatformVideoClock)?, seek: (PlatformVideoTimestamp) -> Void) -> (any PlatformVideoClock)? {
++    guard let clock = requested ?? makeClock() else { return nil }
++    let position = requested == nil ? PlatformVideoTimestamp.zero : clock.position
++    if let time = GIFPresentationPolicy.seek(position: position, isPositive: { $0 > .zero }, zero: .zero, needsRewind: &needsRewind) {
++        seek(time)
+     }
+-    let resume = start.isValid && CMTimeCompare(start, .zero) > 0
+-    if resume || needsRewind {
+-        seek(resume ? start : .zero)
+-    }
+-    needsRewind = resume
+-    return timebase
++    return clock
+ }
+ 
+-func restartPlayback(_ playback: GIFPlaybackState, source: any GIFPlaybackSource, layer: any GIFDisplayTarget, queue: DispatchQueue) -> Bool {
++func restartPlayback(_ playback: GIFPlaybackState, source: any GIFPlaybackSource, layer: any PlatformTimedVideoSurface, queue: DispatchQueue) -> Bool {
+     removeLoopTimer(playback)
+-    guard let timebase = startGIFTimebase(playback.timebase, needsRewind: &playback.needsRewind, seek: source.seek) else {
++    guard let timebase = startGIFTimebase(playback.timebase, needsRewind: &playback.needsRewind, makeClock: playback.makeClock, seek: source.seek) else {
+         return false
+     }
+     playback.timebase = nil
+     let duration = source.duration
+-    let clock = GIFLoopClock(duration: duration.seconds)
++    let clock = GIFLoopClock(duration: duration?.seconds ?? .nan)
+     playback.clock = clock
+-    if clock.needsTimer {
++    if clock.needsTimer, let duration {
+         let timer = DispatchSource.makeTimerSource(queue: queue)
+         playback.timer = timer
+         timer.setEventHandler { [weak playback, weak clock] in
+             guard let playback, let clock, playback.clock === clock else { return }
+             if clock.needsTimer {
+-                if let delay = clock.nextCheck(position: CMTimebaseGetTime(timebase).seconds, rate: CMTimebaseGetEffectiveRate(timebase)) {
++                if let delay = clock.nextCheck(position: timebase.seconds, rate: timebase.rate) {
+                     playback.timer?.schedule(deadline: .now() + delay)
+                     return
+                 }
+@@ -457,18 +446,16 @@ func restartPlayback(_ playback: GIFPlaybackState, source: any GIFPlaybackSource
+             }
+             playback.feed?()
+         }
+-        if let dispatchSource = timer as? DispatchSource {
+-            _ = clock.install(attach: { CMTimebaseAddTimerDispatchSource(timebase, timerSource: dispatchSource) == 0 }, arm: {
+-                CMTimebaseSetTimerDispatchSourceNextFireTime(timebase, timerSource: dispatchSource, fireTime: duration, flags: 0) == 0
+-            }, remove: { CMTimebaseRemoveTimerDispatchSource(timebase, timerSource: dispatchSource) })
+-        }
++        _ = clock.install(attach: { timebase.attachTimer(timer) }, arm: {
++            timebase.armTimer(timer, duration: duration)
++        }, remove: { timebase.removeTimer(timer) })
+         if clock.needsTimer { timer.schedule(deadline: .now()) }
+         timer.resume()
+     }
+-    layer.setAffineTransform(source.displayTransform.inverted())
++    layer.setDisplayTransform(source.displayTransform)
+     playback.mirror?.flush()
+-    playback.mirror?.setAffineTransform(source.displayTransform.inverted())
+-    playback.mirror?.controlTimebase = timebase
+-    layer.controlTimebase = timebase
++    playback.mirror?.setDisplayTransform(source.displayTransform)
++    playback.mirror?.controlClock = timebase
++    layer.controlClock = timebase
+     return true
+ }
+diff --git a/packages/TelegramMedia/Tests/GIFTimingTests/GIFPresentationTests.swift b/packages/TelegramMedia/Tests/GIFTimingTests/GIFPresentationTests.swift
+new file mode 100644
+index 0000000..66122f9
+--- /dev/null
++++ b/packages/TelegramMedia/Tests/GIFTimingTests/GIFPresentationTests.swift
+@@ -0,0 +1,282 @@
++import GIFTiming
++import XCTest
++
++final class GIFPresentationTests: XCTestCase {
++    private struct Timestamp: Equatable {
++        let value: Int64
++        let timescale: Int32
++        let epoch: Int64
++        static let zero = Timestamp(value: 0, timescale: 1, epoch: 0)
++        var isPositive: Bool { value > 0 && timescale > 0 }
++    }
++
++    private final class Rig {
++        var outputs: [GIFFrameOutput<Int>]
++        var clock: GIFLoopClock
++        var current = true
++        var ready = true
++        var waiting = false
++        var waitingChanges: [Bool] = []
++        var shown: [Int] = []
++        var mirrored: [Int] = []
++        var takes = 0
++        var rewinds = 0
++        var restarts = 0
++        var onTake: ((Rig) -> Void)?
++        var onWaiting: ((Rig, Bool) -> Void)?
++        var onPresent: ((Rig) -> Void)?
++        var canMirror: ((Rig) -> Bool)?
++        var onRestart: ((Rig) -> Bool)?
++
++        init(_ outputs: [GIFFrameOutput<Int>], duration: Double = 1) {
++            self.outputs = outputs
++            clock = GIFLoopClock(duration: duration)
++        }
++
++        func pump() -> GIFPumpResult {
++            GIFFramePump.run(
++                isCurrent: { self.current },
++                isReady: { self.ready },
++                next: {
++                    self.takes += 1
++                    let result = self.outputs.isEmpty ? GIFFrameOutput<Int>.waiting : self.outputs.removeFirst()
++                    self.onTake?(self)
++                    return result
++                },
++                setWaiting: { value in
++                    self.waiting = value
++                    self.waitingChanges.append(value)
++                    self.onWaiting?(self, value)
++                },
++                markRewind: { self.rewinds += 1 },
++                clock: { self.clock },
++                present: { frame in self.shown.append(frame); self.onPresent?(self) },
++                mirrorReady: { self.canMirror?(self) ?? true },
++                presentMirror: { self.mirrored.append($0) },
++                restart: {
++                    self.restarts += 1
++                    return self.onRestart?(self) ?? false
++                }
++            )
++        }
++    }
++
++    func testSeekPreservesExactTimestampAndRewindsOnlyWhenNeeded() {
++        var needsRewind = false
++        func seek(_ position: Timestamp?) -> Timestamp? {
++            GIFPresentationPolicy.seek(position: position, isPositive: { $0.isPositive }, zero: .zero, needsRewind: &needsRewind)
++        }
++
++        XCTAssertNil(seek(nil))
++        XCTAssertNil(seek(.zero))
++        XCTAssertFalse(needsRewind)
++        let tiny = Timestamp(value: 1, timescale: 1_000_000, epoch: 7)
++        let large = Timestamp(value: Int64.max - 1, timescale: Int32.max, epoch: 12)
++        XCTAssertEqual(seek(tiny), tiny)
++        XCTAssertTrue(needsRewind)
++        XCTAssertEqual(seek(large), large)
++        XCTAssertEqual(seek(nil), .zero)
++        XCTAssertFalse(needsRewind)
++        XCTAssertNil(seek(nil))
++        XCTAssertEqual(seek(tiny), tiny)
++        XCTAssertEqual(seek(.zero), .zero)
++        XCTAssertNil(seek(.zero))
++        XCTAssertEqual(seek(tiny), tiny)
++        XCTAssertEqual(seek(Timestamp(value: -1, timescale: 7, epoch: 0)), .zero)
++        XCTAssertFalse(needsRewind)
++    }
++
++    func testTickIndexTracksSkippedDuplicateAndRewoundTicks() {
++        let ticks: [Int64] = [1, 3, 3, 10, Int64.max]
++        var index = 0
++        let cases: [(Int64, Int)] = [(0, 0), (1, 1), (3, 3), (9, 3), (10, 4), (Int64.max, 5), (2, 1), (Int64.min, 0)]
++        for (position, expected) in cases {
++            index = GIFPresentationPolicy.tickIndex(ticks: ticks, index: index, position: position)
++            XCTAssertEqual(index, expected)
++        }
++        XCTAssertEqual(GIFPresentationPolicy.tickIndex(ticks: [], index: 0, position: Int64.max), 0)
++    }
++
++    func testFramesKeepOrderFilteredFramesMarkRewindAndMirrorNeverBlocksPrimary() {
++        let rig = Rig([.value(1), .value(nil), .value(2), .waiting, .waiting])
++        rig.canMirror = { $0.shown.count == 1 }
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1, 2])
++        XCTAssertEqual(rig.mirrored, [1])
++        XCTAssertEqual(rig.rewinds, 3)
++        XCTAssertEqual(rig.takes, 5)
++        XCTAssertTrue(rig.waiting)
++        XCTAssertFalse(rig.clock.ended)
++        XCTAssertEqual(rig.restarts, 0)
++    }
++
++    func testWaitingDoubleReadClosesWakeRaceAndLaterAvailabilityResumes() {
++        let rig = Rig([.waiting, .value(7), .waiting, .waiting])
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [7])
++        XCTAssertEqual(rig.takes, 4)
++        XCTAssertTrue(rig.waiting)
++        XCTAssertTrue(rig.waitingChanges.contains(false))
++        rig.outputs += [.value(8), .waiting, .waiting]
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [7, 8])
++        XCTAssertEqual(rig.mirrored, [7, 8])
++        XCTAssertTrue(rig.waiting)
++        XCTAssertEqual(rig.takes, 7)
++    }
++
++    func testFailureWhileWaitingClearsWaitAndDoesNotTreatFailureAsEnd() {
++        let rig = Rig([.waiting, .failed, .value(91)])
++        XCTAssertEqual(rig.pump(), .failed)
++        XCTAssertEqual(rig.takes, 2)
++        XCTAssertFalse(rig.waiting)
++        XCTAssertFalse(rig.clock.ended)
++        XCTAssertEqual(rig.rewinds, 0)
++        XCTAssertTrue(rig.shown.isEmpty)
++        XCTAssertEqual(rig.restarts, 0)
++    }
++
++    func testBackpressureDoesNotPullOrLoseFrames() {
++        let rig = Rig([.value(1), .value(2), .waiting, .waiting])
++        rig.ready = false
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.takes, 0)
++        XCTAssertTrue(rig.shown.isEmpty)
++        rig.ready = true
++        rig.onPresent = { $0.ready = false }
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertEqual(rig.takes, 1)
++        rig.ready = true
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1, 2])
++        XCTAssertEqual(rig.takes, 2)
++    }
++
++    func testEndWaitsForMediaClockThenRestartsOncePerPump() {
++        let rig = Rig([.value(1), .end], duration: 2)
++        rig.onRestart = {
++            $0.clock = GIFLoopClock(duration: 0)
++            $0.outputs = [.value($0.restarts + 1), .end]
++            return true
++        }
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertTrue(rig.clock.ended)
++        XCTAssertFalse(rig.clock.readyToLoop)
++        XCTAssertEqual(rig.rewinds, 2)
++        XCTAssertEqual(rig.takes, 2)
++        XCTAssertFalse(rig.waiting)
++        XCTAssertEqual(rig.clock.nextCheck(position: 3, rate: 0), 0.25)
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.restarts, 0)
++        XCTAssertEqual(rig.takes, 2)
++        XCTAssertNil(rig.clock.nextCheck(position: 2, rate: 1))
++        XCTAssertTrue(rig.clock.readyToLoop)
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1, 2])
++        XCTAssertEqual(rig.restarts, 1)
++        XCTAssertTrue(rig.clock.readyToLoop)
++        XCTAssertEqual(rig.pump(), .blocked)
++        XCTAssertEqual(rig.shown, [1, 2, 3])
++        XCTAssertEqual(rig.restarts, 2)
++    }
++
++    func testTimerMayFinishBeforeDecoderAndRestartFailureIsTerminal() {
++        let rig = Rig([.value(1), .end], duration: 0.5)
++        XCTAssertNil(rig.clock.nextCheck(position: 0.5, rate: 1))
++        XCTAssertFalse(rig.clock.readyToLoop)
++        rig.onRestart = { _ in false }
++        XCTAssertEqual(rig.pump(), .failed)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertEqual(rig.restarts, 1)
++        XCTAssertEqual(rig.takes, 2)
++        XCTAssertTrue(rig.clock.ended)
++    }
++
++    func testStaleAtEntryCannotTouchSourceDisplayOrClock() {
++        let rig = Rig([.value(1)])
++        rig.current = false
++        XCTAssertEqual(rig.pump(), .stale)
++        XCTAssertEqual(rig.takes, 0)
++        XCTAssertTrue(rig.shown.isEmpty)
++        XCTAssertTrue(rig.mirrored.isEmpty)
++        XCTAssertTrue(rig.waitingChanges.isEmpty)
++        XCTAssertEqual(rig.rewinds, 0)
++        XCTAssertEqual(rig.restarts, 0)
++    }
++
++    func testGenerationChangeDuringTakeCannotMutateNewPlayback() {
++        for output in [GIFFrameOutput<Int>.value(1), .waiting, .end, .failed] {
++            let rig = Rig([output, .value(2)])
++            rig.onTake = { $0.current = false }
++            XCTAssertEqual(rig.pump(), .stale)
++            XCTAssertEqual(rig.takes, 1)
++            XCTAssertTrue(rig.shown.isEmpty)
++            XCTAssertTrue(rig.mirrored.isEmpty)
++            XCTAssertTrue(rig.waitingChanges.isEmpty)
++            XCTAssertEqual(rig.rewinds, 0)
++            XCTAssertFalse(rig.clock.ended)
++            XCTAssertEqual(rig.restarts, 0)
++        }
++    }
++
++    func testGenerationChangeDuringSecondReadOrWakeDoesNotDisplay() {
++        let secondRead = Rig([.waiting, .value(1)])
++        secondRead.onTake = { if $0.takes == 2 { $0.current = false } }
++        XCTAssertEqual(secondRead.pump(), .stale)
++        XCTAssertEqual(secondRead.takes, 2)
++        XCTAssertTrue(secondRead.shown.isEmpty)
++        XCTAssertEqual(secondRead.rewinds, 0)
++
++        let wake = Rig([.waiting, .value(2)])
++        wake.onWaiting = { rig, waiting in if waiting { rig.current = false } }
++        XCTAssertEqual(wake.pump(), .stale)
++        XCTAssertEqual(wake.takes, 1)
++        XCTAssertTrue(wake.shown.isEmpty)
++        XCTAssertEqual(wake.rewinds, 0)
++    }
++
++    func testGenerationChangeDuringPresentationDoesNotReachMirrorOrNextFrame() {
++        let rig = Rig([.value(1), .value(2)])
++        rig.onPresent = { $0.current = false }
++        XCTAssertEqual(rig.pump(), .stale)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertTrue(rig.mirrored.isEmpty)
++        XCTAssertEqual(rig.takes, 1)
++    }
++
++    func testGenerationChangeWhileClearingWaitCannotPresentOrMarkRewind() {
++        for output in [GIFFrameOutput<Int>.value(1), .end, .failed] {
++            let rig = Rig([output, .value(2)])
++            rig.onWaiting = { rig, waiting in if !waiting { rig.current = false } }
++            XCTAssertEqual(rig.pump(), .stale)
++            XCTAssertEqual(rig.takes, 1)
++            XCTAssertTrue(rig.shown.isEmpty)
++            XCTAssertTrue(rig.mirrored.isEmpty)
++            XCTAssertEqual(rig.rewinds, 0)
++            XCTAssertFalse(rig.clock.ended)
++        }
++    }
++
++    func testGenerationChangeDuringMirrorReadinessCannotDisplayInMirror() {
++        let rig = Rig([.value(1), .value(2)])
++        rig.canMirror = { $0.current = false; return true }
++        XCTAssertEqual(rig.pump(), .stale)
++        XCTAssertEqual(rig.shown, [1])
++        XCTAssertTrue(rig.mirrored.isEmpty)
++        XCTAssertEqual(rig.takes, 1)
++    }
++
++    func testGenerationChangeDuringRestartCannotReadNewSource() {
++        for accepted in [true, false] {
++            let rig = Rig([.value(1)], duration: 0)
++            rig.clock.finishDecoding()
++            rig.onRestart = { $0.current = false; return accepted }
++            XCTAssertEqual(rig.pump(), .stale)
++            XCTAssertEqual(rig.restarts, 1)
++            XCTAssertEqual(rig.takes, 0)
++            XCTAssertTrue(rig.shown.isEmpty)
++        }
++    }
++}
+diff --git a/packages/TelegramMedia/Tests/TelegramMediaTests/GIFPlayer/GIFPlaybackClockTests.swift b/packages/TelegramMedia/Tests/TelegramMediaTests/GIFPlayer/GIFPlaybackClockTests.swift
+index 43080e9..7aaa6bb 100644
+--- a/packages/TelegramMedia/Tests/TelegramMediaTests/GIFPlayer/GIFPlaybackClockTests.swift
++++ b/packages/TelegramMedia/Tests/TelegramMediaTests/GIFPlayer/GIFPlaybackClockTests.swift
+@@ -1,38 +1,69 @@
+-import CoreMedia
++import AVFoundation
++import GIFTiming
++import LoomUI
++import PlatformMac
++import PlatformServices
+ import XCTest
+ @testable import TelegramMedia
+ 
+-private final class StubGIFDisplayTarget: GIFDisplayTarget {
++private typealias TestGIFFrame = GIFFrameOutput<any PlatformTimedVideoSample>
++
++private final class StubGIFDisplayTarget: PlatformTimedVideoSurface {
+     private let lock = NSLock()
+-    var isReadyForMoreMediaData = true, controlTimebase: CMTimebase?, flushCount = 0, stopCount = 0
++    var nativeLayer: AnyObject? { nil }
++    var isReadyForMoreMediaData = true, flushCount = 0, stopCount = 0
++    var controlClock: (any PlatformVideoClock)?
+     private var _count = 0, requestBlock: (() -> Void)?
+     var enqueuedCount: Int { lock.lock(); defer { lock.unlock() }; return _count }
+-    func enqueue(_ sampleBuffer: CMSampleBuffer) { lock.lock(); _count += 1; lock.unlock() }
++    func setProtected(_ enabled: Bool) {}
++    func enqueue(_ sampleBuffer: any PlatformTimedVideoSample) { lock.lock(); _count += 1; lock.unlock() }
+     func flush() { flushCount += 1 }
+     func flushAndRemoveImage() { flushCount += 1 }
+     func stopRequestingMediaData() { stopCount += 1; requestBlock = nil }
+     func requestMediaDataWhenReady(on queue: DispatchQueue, using block: @escaping @Sendable () -> Void) { requestBlock = block; queue.async { block() } }
+-    func setAffineTransform(_ m: CGAffineTransform) {}
++    func setDisplayTransform(_ m: AffineTransform) {}
+ }
+ 
+ private final class StubGIFPlaybackSource: GIFPlaybackSource {
+-    let duration: CMTime, displayTransform: CGAffineTransform = .identity
++    let duration: PlatformVideoTimestamp?
++    let displayTransform = AffineTransform.identity
+     private let lock = NSLock()
+-    private var outputs: [GIFFrameOutput], onAvailable: (() -> Void)?
+-    private(set) var seeks: [CMTime] = []
+-    var onSeek: ((CMTime, StubGIFPlaybackSource) -> Void)?
+-    init(duration: CMTime, outputs: [GIFFrameOutput]) { self.duration = duration; self.outputs = outputs }
+-    func takeNextFrame() -> GIFFrameOutput { lock.lock(); defer { lock.unlock() }; return outputs.isEmpty ? .waiting : outputs.removeFirst() }
+-    func push(_ items: [GIFFrameOutput]) { lock.lock(); outputs.append(contentsOf: items); let cb = onAvailable; lock.unlock(); cb?() }
+-    func seek(to time: CMTime) { lock.lock(); seeks.append(time); lock.unlock(); onSeek?(time, self) }
++    private var outputs: [TestGIFFrame], onAvailable: (() -> Void)?
++    private(set) var seeks: [PlatformVideoTimestamp] = []
++    var onSeek: ((PlatformVideoTimestamp, StubGIFPlaybackSource) -> Void)?
++    init(duration: CMTime, outputs: [TestGIFFrame]) { self.duration = PlatformVideoTimestamp(value: duration.value, timescale: duration.timescale, epoch: duration.epoch); self.outputs = outputs }
++    func takeNextFrame() -> TestGIFFrame { lock.lock(); defer { lock.unlock() }; return outputs.isEmpty ? .waiting : outputs.removeFirst() }
++    func push(_ items: [TestGIFFrame]) { lock.lock(); outputs.append(contentsOf: items); let cb = onAvailable; lock.unlock(); cb?() }
++    func seek(to time: PlatformVideoTimestamp) { lock.lock(); seeks.append(time); lock.unlock(); onSeek?(time, self) }
+     func setOnAvailable(_ callback: (() -> Void)?) { lock.lock(); onAvailable = callback; lock.unlock() }
++    func copiedAvailabilityHandler() -> (() -> Void)? { lock.lock(); defer { lock.unlock() }; return onAvailable }
++}
++
++private final class GIFTestGeneration {
++    private let lock = NSLock()
++    private var current = true
++    func isCurrent() -> Bool { lock.lock(); defer { lock.unlock() }; return current }
++    func invalidate() { lock.lock(); current = false; lock.unlock() }
+ }
+ 
+ final class GIFPlaybackClockTests: XCTestCase {
+-    private func frame() throws -> CMSampleBuffer { try makeTestVideoSampleBuffer(width: 4, height: 4) }
++    private let platform = MacPlatform()
++
++    private func frame() throws -> any PlatformTimedVideoSample {
++        let sample = try makeTestVideoSampleBuffer(width: 4, height: 4)
++        return try XCTUnwrap(platform.makeTimedVideoSample(nativeSample: sample))
++    }
+ 
+-    private func start(_ label: String, duration: CMTime, outputs: [GIFFrameOutput], mirror: StubGIFDisplayTarget? = nil, onSeek: ((CMTime, StubGIFPlaybackSource) -> Void)? = nil) -> (DispatchQueue, StubGIFPlaybackSource, StubGIFDisplayTarget, GIFPlaybackState) {
+-        let q = DispatchQueue(label: label), src = StubGIFPlaybackSource(duration: duration, outputs: outputs), target = StubGIFDisplayTarget(), pb = GIFPlaybackState()
++    private func makeClock() -> (any PlatformVideoClock)? {
++        platform.makeVideoClock(nativeClock: nil)
++    }
++
++    private func timestamp(_ time: CMTime) throws -> PlatformVideoTimestamp {
++        try XCTUnwrap(PlatformVideoTimestamp(value: time.value, timescale: time.timescale, epoch: time.epoch))
++    }
++
++    private func start(_ label: String, duration: CMTime, outputs: [TestGIFFrame], mirror: StubGIFDisplayTarget? = nil, onSeek: ((PlatformVideoTimestamp, StubGIFPlaybackSource) -> Void)? = nil) -> (DispatchQueue, StubGIFPlaybackSource, StubGIFDisplayTarget, GIFPlaybackState) {
++        let q = DispatchQueue(label: label), src = StubGIFPlaybackSource(duration: duration, outputs: outputs), target = StubGIFDisplayTarget(), pb = GIFPlaybackState(makeClock: { [platform = self.platform] in platform.makeVideoClock(nativeClock: nil) })
+         src.onSeek = onSeek; pb.stopped = false; pb.mirror = mirror
+         q.sync { startPlayback(pb, source: src, layer: target, queue: q, isCurrent: { true }, failure: { XCTFail() }) }
+         q.sync {}
+@@ -40,37 +71,107 @@ final class GIFPlaybackClockTests: XCTestCase {
+     }
+ 
+     func testTimebaseStartResumeAndResetSuperseding() throws {
+-        var seeks: [CMTime] = [], needsRewind = false
+-        for _ in 0 ..< 12 { XCTAssertEqual(CMTimebaseGetRate(try XCTUnwrap(startGIFTimebase(nil, needsRewind: &needsRewind) { seeks.append($0) })), 1) }
+-        XCTAssertEqual(seeks, []); needsRewind = true
+-        _ = try XCTUnwrap(startGIFTimebase(nil, needsRewind: &needsRewind) { seeks.append($0) }); XCTAssertEqual(seeks, [.zero])
+-
+-        needsRewind = false; let supplied = try XCTUnwrap(startGIFTimebase(nil, needsRewind: &needsRewind) { _ in }); CMTimebaseSetRate(supplied, rate: 0); seeks.removeAll()
+-        for t in [CMTime.zero, CMTime(value: 1, timescale: 1_000_000), CMTime(value: 17, timescale: 10)] {
+-            CMTimebaseSetTime(supplied, time: t)
+-            let c = try XCTUnwrap(startGIFTimebase(supplied, needsRewind: &needsRewind) { seeks.append($0) })
+-            XCTAssertTrue(c === supplied); XCTAssertEqual(CMTimebaseGetRate(c), 0)
++        var seeks: [PlatformVideoTimestamp] = [], needsRewind = false
++        for _ in 0 ..< 12 {
++            let made = try XCTUnwrap(startGIFTimebase(nil, needsRewind: &needsRewind, makeClock: makeClock) { seeks.append($0) })
++            XCTAssertEqual(made.rate, 1)
++        }
++        XCTAssertEqual(seeks, [])
++        needsRewind = true
++        _ = try XCTUnwrap(startGIFTimebase(nil, needsRewind: &needsRewind, makeClock: makeClock) { seeks.append($0) })
++        XCTAssertEqual(seeks, [.zero])
++
++        needsRewind = false
++        let supplied = try XCTUnwrap(startGIFTimebase(nil, needsRewind: &needsRewind, makeClock: makeClock) { _ in })
++        let native = supplied.nativeClock as! CMTimebase
++        XCTAssertEqual(CMTimebaseSetRate(native, rate: 0), noErr)
++        seeks.removeAll()
++        let tiny = CMTime(value: 1, timescale: 1_000_000), near = CMTime(value: 17, timescale: 10)
++        for t in [CMTime.zero, tiny, near] {
++            XCTAssertEqual(CMTimebaseSetTime(native, time: t), noErr)
++            let clock = try XCTUnwrap(startGIFTimebase(supplied, needsRewind: &needsRewind, makeClock: makeClock) { seeks.append($0) })
++            XCTAssertTrue(clock === supplied)
++            XCTAssertTrue(clock.nativeClock === native)
++            XCTAssertEqual(clock.rate, 0)
+         }
+-        XCTAssertEqual(seeks, [CMTime(value: 1, timescale: 1_000_000), CMTime(value: 17, timescale: 10)])
++        XCTAssertEqual(seeks, [try timestamp(tiny), try timestamp(near)])
+ 
+         let pos = CMTime(value: 6, timescale: 30)
+         for paused in [true, false] {
+-            var rewind = false; let c = try XCTUnwrap(startGIFTimebase(nil, needsRewind: &rewind) { _ in XCTFail() })
+-            CMTimebaseSetRate(c, rate: 0); CMTimebaseSetTime(c, time: pos); var resetSeeks: [CMTime] = []
+-            _ = try XCTUnwrap(startGIFTimebase(c, needsRewind: &rewind) { resetSeeks.append($0) })
+-            CMTimebaseSetTime(c, time: .zero)
+-            for _ in 0 ..< 2 { _ = try XCTUnwrap(startGIFTimebase(paused ? c : nil, needsRewind: &rewind) { resetSeeks.append($0) }) }
+-            XCTAssertEqual(resetSeeks, [pos, .zero])
++            var rewind = false
++            let clock = try XCTUnwrap(startGIFTimebase(nil, needsRewind: &rewind, makeClock: makeClock) { _ in XCTFail() })
++            let native = clock.nativeClock as! CMTimebase
++            XCTAssertEqual(CMTimebaseSetRate(native, rate: 0), noErr)
++            XCTAssertEqual(CMTimebaseSetTime(native, time: pos), noErr)
++            var resetSeeks: [PlatformVideoTimestamp] = []
++            _ = try XCTUnwrap(startGIFTimebase(clock, needsRewind: &rewind, makeClock: makeClock) { resetSeeks.append($0) })
++            XCTAssertEqual(CMTimebaseSetTime(native, time: .zero), noErr)
++            for _ in 0 ..< 2 {
++                _ = try XCTUnwrap(startGIFTimebase(paused ? clock : nil, needsRewind: &rewind, makeClock: makeClock) { resetSeeks.append($0) })
++            }
++            XCTAssertEqual(resetSeeks, [try timestamp(pos), .zero])
+         }
+     }
+ 
++    func testSurfaceUsesItsOriginalNativeLayerForGeometryAndProtection() throws {
++        let previous = Platform.current
++        Platform.install(platform)
++        defer { Platform.install(previous) }
++        let surface = GIFPlayerSurface()
++        let native = try XCTUnwrap(surface.layer as? AVSampleBufferDisplayLayer)
++        XCTAssertTrue(native === surface.nativeContent)
++        let player = GIFPlayer(surface: surface)
++        XCTAssertTrue(player.sampleBufferLayer === surface.nativeContent)
++        XCTAssertTrue(native.superlayer === player.layer)
++        surface.layer.frame = CGRect(x: 1, y: 2, width: 20, height: 30)
++        surface.layer.cornerRadius = 7
++        surface.layer.masksToBounds = true
++        XCTAssertEqual(native.frame, CGRect(x: 1, y: 2, width: 20, height: 30))
++        XCTAssertEqual(native.cornerRadius, 7)
++        XCTAssertTrue(native.masksToBounds)
++        if #available(macOS 10.15, *) {
++            surface.setProtected(true)
++            XCTAssertTrue(native.preventsCapture)
++        }
++    }
++
++    func testOldAvailabilityCallbackDoesNotConsumeReplacementWake() throws {
++        let replacementFrame = try frame()
++        let q = DispatchQueue(label: "test.gif.generation")
++        let display = StubGIFDisplayTarget()
++        let oldGeneration = GIFTestGeneration()
++        let old = StubGIFPlaybackSource(duration: CMTime(value: 10, timescale: 1), outputs: [.waiting])
++        let playback = GIFPlaybackState(makeClock: { [platform = self.platform] in platform.makeVideoClock(nativeClock: nil) })
++        playback.stopped = false
++        q.sync { startPlayback(playback, source: old, layer: display, queue: q, isCurrent: oldGeneration.isCurrent, failure: { XCTFail() }) }
++        defer { q.sync { stopPlayback(playback, layer: display) } }
++        q.sync {}
++        let delayed = try XCTUnwrap(old.copiedAvailabilityHandler())
++        oldGeneration.invalidate()
++
++        let replacement = StubGIFPlaybackSource(duration: CMTime(value: 10, timescale: 1), outputs: [.waiting])
++        q.sync {
++            stopPlayback(playback, layer: display)
++            playback.stopped = false
++            _ = playback.swapNext.swap(true)
++            startPlayback(playback, source: replacement, layer: display, queue: q, isCurrent: { true }, failure: { XCTFail() })
++        }
++        q.sync {}
++        delayed()
++        q.sync {}
++        XCTAssertEqual(display.enqueuedCount, 0)
++        replacement.push([.value(replacementFrame)])
++        q.sync {}
++        XCTAssertEqual(display.enqueuedCount, 1)
++    }
++
+     func testWaitingSourceLoopTimerResetAndRelease() throws {
+         let f1 = try frame(), f2 = try frame(), mirror = StubGIFDisplayTarget()
+         let (wq, ws, wt, wp) = start("test.gif.wait", duration: CMTime(value: 1, timescale: 2), outputs: [.value(f1), .waiting], mirror: mirror)
+-        XCTAssertTrue(mirror.controlTimebase === wt.controlTimebase); XCTAssertEqual(mirror.enqueuedCount, 1)
++        XCTAssertTrue(mirror.controlClock === wt.controlClock); XCTAssertEqual(mirror.enqueuedCount, 1)
+         XCTAssertEqual(wt.enqueuedCount, 1); ws.push([.value(f2)])
+         _ = waitUntil(timeout: 0.5) { wt.enqueuedCount >= 2 }; wq.sync { stopPlayback(wp, layer: wt) }; XCTAssertEqual(wt.enqueuedCount, 2)
+-        XCTAssertEqual(mirror.enqueuedCount, 2); XCTAssertNil(mirror.controlTimebase)
++        XCTAssertEqual(mirror.enqueuedCount, 2); XCTAssertNil(mirror.controlClock)
+ 
+         let (lq, ls, lt, lp) = start("test.gif.loop", duration: CMTime(value: 1, timescale: 20), outputs: [.value(f1), .end]) { _, s in
+             DispatchQueue.global().asyncAfter(deadline: .now() + 0.02) { s.push([.value(f2)]) }
