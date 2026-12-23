@@ -1,0 +1,12 @@
+{
+  "actor": "loom",
+  "updated_utc": "2026-12-23T20:57:00Z",
+  "tasks": [{
+    "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
+    "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
+    "status": "investigating",
+    "scope": "LoomAudio public streamed PCM API, portable mixer/engine and tests only. No Telegram adapter edits. Existing Telegram CPAL sound transport discovered; assess whether shared API can reuse it before writing overlapping backend code.",
+    "owner": "loom",
+    "next": "Share exact tested API/transport decision; coordinate with telegram actor. Do not duplicate PlatformAudio adapter or native Mac changes. One open PR per repo; no upstream coordination branch PR."
+  }]
+}
