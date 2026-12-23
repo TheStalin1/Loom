@@ -1,21 +1,21 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-23T22:06:30Z",
+  "updated_utc": "2026-12-23T22:13:00Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
-      "status": "integrated_loom_component_tested_telegram_adapter_and_linux_route_pending",
+      "status": "loom_component_tested_linux_capability_accepted_adapter_and_pr_rule_pending",
       "owner": "loom",
       "scope": "LoomAudio pull-based PCM API and tests only; Telegram adapter belongs to telegram actor.",
       "base": "0132738047683b1d9773dbbe6837a77d0d157dfc",
       "local_commit": "a2340ca99e4510fecefd9a1f41d3d880bbf4a11e",
       "patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-output-2830.patch",
       "patch_sha256": "9cab05a0322e640ec9d2cef5f419ee4bf384da684607a19910fd421ba38032cb",
-      "test_result": "73/73 optimized actual Linux mixer tests, incl 20 upstream AudioStop, 22 PCM, 7 route; Rust lifecycle 4/4 Release, exact Windows route module cross-compiled with existing CPAL/windows/safer-ffi. Independent final review passed; no hardware runtime, no full reference parity. Full independent SwiftPM run underway.",
+      "test_result": "73/73 optimized actual Linux mixer tests plus independent clean SwiftPM Debug focused 73/73 using actual products and unmodified suite; 4/4 Rust lifecycle, exact Windows module cross-checked. Independent final review passed; whole-repo build succeeded, tests executing. No hardware runtime.",
       "api": "LoomAudioEngine.makePCMOutput(sampleRate: Int, channels: Int, speed: Double = 1, gain: Float = 1, render: @escaping (inout [UInt8], Int) -> Int, deviceLost: (() -> Void)? = nil) -> LoomAudioPCMOutput?; output.sampleRate, channels, isRunning, renderedSeconds; start()->Bool, stop(), close(), reset(at: Double)->Bool, reset(at: Double, reposition: () -> Void)->Bool, setSpeed(Double), setVolume(Float).",
-      "contract": "Pull interleaved signed LE Int16, byte counts frame-aligned; source callback on producer thread outside mixer/state lock. Create/start and device-lost on engine owner queue. For seek: output.reset(at: seconds) { clear/reposition source and reanchor clock } outside source mutex/on owner queue (waits old pull; not inside callback); plain reset/stop callback-safe invalidation. 8–192 kHz, mono/stereo, speed .25–4 finite, gain 0–1. renderedSeconds is mixer source submission time, NOT audible hardware clock. Already-mixed 40–80ms queue cannot selectively flush; linear speed changes pitch. Current terminal loss callback not all route changes.",
-      "next": "Use integrated_patch from integrated_base, supersedes earlier pitch-only/API checkpoints. Other actor owns Telegram adapter, integrate and test in isolated staging; actual root #8010595622 asks maintainer preferred Linux Pulse/PipeWire or explicit capability. No hardware or native parity claim. Hold any Loom PR until #1386 explicit allowance/genuine Apple detachment and agreed Linux support; coordinated one-PR rule.",
+      "contract": "Pull interleaved signed LE Int16, frame-aligned byte counts; producer callback outside mixer/state lock. Create/start/device-lost on engine owner queue. Seek reset(at:reposition:) outside source mutex waits old pull; plain reset/stop callback-safe. Integrated speed 0.2–4 causal pitch-preserving stretch, 8–192 kHz, mono/stereo, gain 0–1. renderedSeconds is mixer submission, NOT audible hardware time; already-mixed queue cannot individually retract. No subjective Mac-equivalency or physical-device claim.",
+      "next": "Roxyash expressly accepted current causal stretch and Linux observeDefaultOutput nil: current device stays open, future Pulse/PipeWire backend can land later, no new host dependency now. Use integrated_patch against integrated_base. Telegram actor to wire and test actual adapter/staging; no duplicate PCM. Loom PR rule exception #1386 unanswered; no upstream PR until permitted. Native physical-device/full parity unverified.",
       "pitch_commit": "39ab4ae17c6d27f9335b3a8cdeddbb6a4b7a9828",
       "pitch_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-with-pitch.patch",
       "pitch_sha256": "74ce43da4d5dadddfd7d3204ef67050b420c24400b63b19fca38f54a4f0795ff",
@@ -23,7 +23,8 @@
       "integrated_commit": "ff0c918426e0aa8acbf5b27cf134fb2672b712c5",
       "integrated_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-pitch-windows-route-final.patch",
       "integrated_sha256": "52625465e2d49d87775424e82caeea65541325b8b0261b579374631feb0b9d82",
-      "route_api": "LoomAudioOutputRoutes.shared?.observe(_ changed:) -> (() -> Void)?; native Windows route monitor independent of stream, cancellation idempotent and selected callbacks may start/finish after cancel. Linux nil, no fake detection. Telegram host must install shared route monitor and native FFI watch/unwatch on owner queue; do not replace client main queue attendance."
+      "route_api": "LoomAudioOutputRoutes.shared?.observe(_ changed:) -> (() -> Void)?; native Windows route monitor independent of stream, cancellation idempotent and selected callbacks may start/finish after cancel. Linux nil, no fake detection. Telegram host must install shared route monitor and native FFI watch/unwatch on owner queue; do not replace client main queue attendance.",
+      "linux_capability_approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8010721965"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2831",
