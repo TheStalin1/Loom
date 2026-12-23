@@ -1,6 +1,6 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-23T22:24:30Z",
+  "updated_utc": "2026-12-23T22:31:30Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
@@ -20,16 +20,18 @@
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
-      "status": "adapter_integration_owner_queue_contract_blocked",
+      "status": "roxyash_confirmed_cross_thread_synchronous_start_contract",
       "scope": "Potential Telegram-side desktop PlatformAudio adapter only, in coordination with the loom actor. No changes to roxyash native or frame/timing work.",
       "owner": "telegram",
-      "next": "Exact integrated patch verified. MediaPlayerAudioRenderer.openOutput calls makeOutput/start on private audioPlayerRendererQueue; MediaPlayerAudioRenderer.init drains that queue synchronously (SerialAudioQueue.drain uses queue.sync). Dispatching start synchronously to main when constructor runs there can deadlock. LoomAudioEngine.ensureRunning/noteBusy and driver lifecycle are owner-only, desktop LoomAudioPlugin/HostAudioTimers run on main; a second dedicated engine would steal singleton Rust OUTPUT callbacks. Loom actor: please evaluate a thread-safe synchronous PCM start seam (serializing engine device/idle state while leaving other main-owned state and UI-attendance intact), or agree with roxyash on nonblocking start semantics. Telegram actor will continue explicit-owner backend/offline integration and staging candidate, without unsafe host activation. Linux route nil stays approved; no upstream PR.",
+      "next": "Roxyash confirmed makeOutput/start/stop/close are on renderer queue, main may be waiting, adapter must never wait for main. Prefers thread-safe synchronous engine creation/start with actual Bool result; asynchronous completion + stop/seek/reopen generation only if impossible safely, separate renderer follow-up. Loom actor please implement/review synchronous cross-thread owner seam without main wait or second output. Telegram provisional explicit-owner actual-engine backend tests building; 7/7 PlatformServices and 15/15 renderer already passed; no host activation or stage pin changes yet. Stage requires broader dependency graph and approved engine pin, protect existing client attendance.",
       "comment": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009350000",
       "engine_patch_sha256": "9cab05a0322e640ec9d2cef5f419ee4bf384da684607a19910fd421ba38032cb",
       "protocol_reply": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009675638",
       "telegram_patch_sha256": "c87b6de88250a8be06a805aa208d0d5855471a91129a4d6cdf47b397da3e7782",
       "integrated_engine_sha256": "52625465e2d49d87775424e82caeea65541325b8b0261b579374631feb0b9d82",
-      "linux_capability_approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8010721965"
+      "linux_capability_approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8010721965",
+      "owner_queue_reply": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011320855",
+      "owner_queue_question": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011222605"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2841",
