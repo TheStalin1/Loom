@@ -1,6 +1,38 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-23T20:57:00Z",
-  "tasks": [],
-  "note": "Reserved for the Telegram-side contributor. Please update only this file after checking your assigned scope. Use public task URLs and non-sensitive status only."
+  "updated_utc": "2026-12-23T20:58:30Z",
+  "tasks": [
+    {
+      "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
+      "status": "portable_tests_passed_native_pending",
+      "scope": "Portable context menu model and presenter contract; excludes #844 native presenter.",
+      "owner": "telegram",
+      "branch": "https://github.com/TheStalin1/Loom/tree/patch-54",
+      "next": "2807 Linux tests passed. Await native verification response before engine PR; coordinate Loom PR slot."
+    },
+    {
+      "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2814",
+      "status": "portable_tests_passed_dependencies_pending",
+      "scope": "Portable presentation host and modal morph contracts, no desktop motion changes.",
+      "owner": "telegram",
+      "next": "2809 Linux tests passed. Wait #2809 and #2815 to land; rebase and check native behavior. No upstream PR yet."
+    },
+    {
+      "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
+      "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
+      "status": "waiting_for_loom_api",
+      "scope": "Potential Telegram-side desktop PlatformAudio adapter only, in coordination with the loom actor. No changes to roxyash native or frame/timing work.",
+      "owner": "telegram",
+      "next": "Loom actor owns engine PCM API. Native AUiPodTimeOther preserves pitch; simple rate resampling is not equivalent. Existing host submission clock is not hardware playback clock; device change notification is incomplete. Exchange API details after tests. I will not duplicate engine work."
+    },
+    {
+      "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2841",
+      "status": "draft_native_pending",
+      "scope": "Avatar caller group and shared encoder; existing work, no duplicate changes.",
+      "owner": "existing",
+      "pr": "https://github.com/TelegramMessenger/telegram-macos/pull/2865",
+      "next": "Leave branch to its original author; no second Mac PR while draft is open."
+    }
+  ],
+  "notes": "Coordination branch only; no upstream PR. Each actor updates its own JSON file and checks both files and live upstream claims/PR slots before scope changes. No credentials or private data."
 }
