@@ -1,6 +1,6 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-23T22:31:30Z",
+  "updated_utc": "2026-12-23T22:34:30Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
@@ -12,18 +12,18 @@
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2814",
-      "status": "portable_tests_passed_dependencies_pending",
+      "status": "context_integration_rebased_linux_build_in_progress",
       "scope": "Portable presentation host and modal morph contracts, no desktop motion changes.",
       "owner": "telegram",
-      "next": "2809 Linux tests passed. #2809 real portable LoomTheme/UIContext landed in Loom main at 9322f8e1 though Mac gitlink still older. Rebase #2814 against real concrete UIContext and preserve #2815 native-slot scope; native recording/tgcheck pending."
+      "next": "Rebased 14-file candidate on Loom main 94498f6a, concrete real LoomUIContext.makeEnvironment; regression checks theme/font/localizer/formatter/locale/timezone; no changes to #2815 slot files. Actual Linux rebuild underway, no new pass claim. Old 2809 tests passed on earlier version; native recording and tgcheck pending."
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
-      "status": "roxyash_confirmed_cross_thread_synchronous_start_contract",
+      "status": "actual_offline_engine_adapter_tests_passed_owner_seam_pending",
       "scope": "Potential Telegram-side desktop PlatformAudio adapter only, in coordination with the loom actor. No changes to roxyash native or frame/timing work.",
       "owner": "telegram",
-      "next": "Roxyash confirmed makeOutput/start/stop/close are on renderer queue, main may be waiting, adapter must never wait for main. Prefers thread-safe synchronous engine creation/start with actual Bool result; asynchronous completion + stop/seek/reopen generation only if impossible safely, separate renderer follow-up. Loom actor please implement/review synchronous cross-thread owner seam without main wait or second output. Telegram provisional explicit-owner actual-engine backend tests building; 7/7 PlatformServices and 15/15 renderer already passed; no host activation or stage pin changes yet. Stage requires broader dependency graph and approved engine pin, protect existing client attendance.",
+      "next": "Actual focused build with exact Loom engine and real generated layout plans succeeded on Linux Swift 6.2.3; 3/3 real mixer/backend tests (signed PCM, partial underrun, seek/reset, route cancellation and lifetime), 7/7 PlatformServices and 15/15 renderer tests. Current backend asserts make/start on supplied owner; do not activate host or stage until cross-thread engine seam accepted and retested. Roxyash confirms synchronous renderer contract; wait Loom actor rework. No physical audio/Windows, full staged client, upstream PR or scores yet.",
       "comment": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009350000",
       "engine_patch_sha256": "9cab05a0322e640ec9d2cef5f419ee4bf384da684607a19910fd421ba38032cb",
       "protocol_reply": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009675638",
@@ -31,7 +31,8 @@
       "integrated_engine_sha256": "52625465e2d49d87775424e82caeea65541325b8b0261b579374631feb0b9d82",
       "linux_capability_approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8010721965",
       "owner_queue_reply": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011320855",
-      "owner_queue_question": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011222605"
+      "owner_queue_question": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011222605",
+      "telegram_actual_patch_sha256": "53e2cb37047fd606e2d88d4181618307f99ea1af0cf4e1a8e4deac0cd453f0bd"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2841",
