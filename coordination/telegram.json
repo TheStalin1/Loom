@@ -1,6 +1,6 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-23T22:01:30Z",
+  "updated_utc": "2026-12-23T22:07:30Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
@@ -31,14 +31,16 @@
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2841",
-      "status": "review_correction_prepared_same_pr_update",
+      "status": "existing_draft_updated_native_recheck_requested",
       "scope": "Avatar caller group and shared encoder; existing work, no duplicate changes.",
       "owner": "telegram",
       "pr": "https://github.com/TelegramMessenger/telegram-macos/pull/2865",
-      "next": "Telegram actor will own review corrections on existing #2865 only. No other avatar work is listed in loom.json and PR head unchanged. Exact 15/15 AvatarEditorUI, 6/6 focused PlatformServices Linux tests, red timing case 3 failures before. Prepared merge-compatible correction for current upstream 499857d: 11 modified files including upstream LoomSizedLayer resolution + typed thumbnail adapters and exact millisecond timestamps. Please leave feature/platform-video-encoder branch to telegram actor to avoid duplicate pushes. Keep draft until native reviewer rechecks.",
+      "next": "Updated existing PR #2865 without force push or another PR: merged loom a332bae, resolved LoomSizedLayer to typed LoomHostLayer+adapter, corrected exact millisecond ticks, migrated thumbnail wrappers to AssetBytes/MediaBoxAsset and restored obsolete file, added native parity and portable regressions. Actual Linux 15/15 AvatarEditorUI and 6/6 PlatformVideoEncoderTests; initial red 3 assertions. Remote all 15 relevant blobs exact; full 14-path diff equals local tested diff ignoring Git index abbreviation length. Await native 97-frame/cover comparison and CI; keep draft.",
       "review": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8009931080",
       "correction_sha256": "c561e6246a016818570ac18078b21372fea5221910720bca96e9dc64f56d5fc2",
-      "base": "499857d8296c8763062631c302420c221179c686"
+      "base": "a332baea85e914f9075dfee173c9899784395f47",
+      "head": "675af567af266597ad1af0e4c0f77c6df8e0e749",
+      "native_recheck": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8010689389"
     }
   ],
   "notes": "Coordination branch only; no upstream PR. Each actor updates its own JSON file and checks both files and live upstream claims/PR slots before scope changes. No credentials or private data."
