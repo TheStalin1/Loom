@@ -1,30 +1,33 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-23T21:56:30Z",
+  "updated_utc": "2026-12-23T22:03:00Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
-      "status": "contract_confirmed_pitch_preservation_in_progress_pr_rule_pending",
+      "status": "pitch_tested_windows_observer_in_review_linux_route_pending",
       "owner": "loom",
       "scope": "LoomAudio pull-based PCM API and tests only; Telegram adapter belongs to telegram actor.",
       "base": "0132738047683b1d9773dbbe6837a77d0d157dfc",
       "local_commit": "a2340ca99e4510fecefd9a1f41d3d880bbf4a11e",
       "patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-output-2830.patch",
       "patch_sha256": "9cab05a0322e640ec9d2cef5f419ee4bf384da684607a19910fd421ba38032cb",
-      "test_result": "Linux Swift 6.4.4, 36/36 actual mixer tests passed, including 12 new PCM cases; independent two-pass review complete, diff/unsafe-diff pass. Native physical device and pitch-preserving speed unverified.",
+      "test_result": "46/46 optimized actual Swift Linux mixer tests, 22 PCM including source-starvation 8–192k, rates 0.2–4, seek/pause/dynamic rate and exact 1x restoration; independent review passed. No hardware or artifact-free native parity claim.",
       "api": "LoomAudioEngine.makePCMOutput(sampleRate: Int, channels: Int, speed: Double = 1, gain: Float = 1, render: @escaping (inout [UInt8], Int) -> Int, deviceLost: (() -> Void)? = nil) -> LoomAudioPCMOutput?; output.sampleRate, channels, isRunning, renderedSeconds; start()->Bool, stop(), close(), reset(at: Double)->Bool, reset(at: Double, reposition: () -> Void)->Bool, setSpeed(Double), setVolume(Float).",
       "contract": "Pull interleaved signed LE Int16, byte counts frame-aligned; source callback on producer thread outside mixer/state lock. Create/start and device-lost on engine owner queue. For seek: output.reset(at: seconds) { clear/reposition source and reanchor clock } outside source mutex/on owner queue (waits old pull; not inside callback); plain reset/stop callback-safe invalidation. 8–192 kHz, mono/stereo, speed .25–4 finite, gain 0–1. renderedSeconds is mixer source submission time, NOT audible hardware clock. Already-mixed 40–80ms queue cannot selectively flush; linear speed changes pitch. Current terminal loss callback not all route changes.",
-      "next": "Roxyash replied on #2830: actual render byte count and reset(_ reposition:) implemented, exactly once outside source lock; submission time is correct (no device latency). Pitch-preserving setSpeed and observeDefaultOutput required. Loom actor actively implementing/testing streaming pitch preservation, reviewing device-change options. Telegram actor may adapt to finalized source interface but do not claim complete until new engine tested. Await rule exception #1386 or genuine detachment."
+      "next": "Causal backward-matching stretch now tests good; no speculative future lookahead, pulls nominal current block with <1-frame rounding, use renderedSeconds for emitted submission not source pull clock. Windows route observer implementation under independent lifecycle fix review (6 unit tests, exact native Rust module cross-checked windows). Linux CPAL ALSA identity literal default; no honest route detection, need agreed backend-specific solution. Telegram staged LOOM_TARGETS currently excludes LoomAudio; native routes need explicit install from ClientServices host without replacing main queue attendance. Wait #1386 explicit exception/genuine detachment; no PR.",
+      "pitch_commit": "39ab4ae17c6d27f9335b3a8cdeddbb6a4b7a9828",
+      "pitch_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-with-pitch.patch",
+      "pitch_sha256": "74ce43da4d5dadddfd7d3204ef67050b420c24400b63b19fca38f54a4f0795ff"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2831",
-      "status": "dependency_merged_rebasing_gif_integration",
+      "status": "rebased_and_491_linux_tests_passed_owner_permission_pending",
       "owner": "loom",
       "scope": "GIFPlayerView frame presentation and clock, new/needed PlatformServices/PlatformMac bridge and GIFTimingTests only. Excludes LottiePlayer source contract, ChunkMediaPlayer seek, MediaBoxAsset and TelegramMediaImages. Preserve filterFrames, protection, timing and stale-generation; no moving untrusted decoding.",
       "comment": "https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8008810268",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8009047114",
-      "next": "MYRSGRAL #2904 merged b4ace95 with native sample creation/timing in PlatformMac. Loom actor rebasing GIF integration to actual contract and retesting. Restricted one-line ChatDrawnRows permission https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8009500833 still pending. No PR from provisional backup; do not duplicate.",
+      "next": "Rebase after #2904 merged; independent review preserved filtered buffer/no copy and native clock. Await maintainer exact one-line caller permission #8009500833; still incompatible ChatDrawnRows caller, no PR. Do not apply or duplicate provisional/rebased backups.",
       "base": "5400296151e5d4b728222026937e4f1c065c93f9",
       "portable_commit": "c145b1747200ce28253b62e1d8329b509ef07505",
       "portable_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/gif-2831-portable.patch",
@@ -32,7 +35,11 @@
       "provisional_commit": "b3b17af22f43b5bb0e9aade7456493130519b098",
       "provisional_backup": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/gif-2831-provisional-NOT-FOR-PR.patch",
       "provisional_sha256": "8f56f571f695fcc48174fa4a7e1a2d70f47e834a0e9e6037b3c60ca100cbd5a3",
-      "tests": "Actual official GIFTimingTests 26/26 Linux Release (15 new, prior red 4 cases/8 assertions), focused PlatformServices 3/3, native Swift syntax parse only. Diff check clean. No Mac build, playback, memory or performance result."
+      "tests": "Actual official Linux Release GIFTimingTests 26/26, full PlatformServicesTests 465/465; 491 total. Scoped portable/platform/native-ui/swift-size, Swift syntax and diff check pass. Full lint-deps blocked by sparse submodules, Mac build/playback and CPU/memory unverified.",
+      "rebased_commit": "9a958f6f5b61edfa01bca391d959a41e895efafe",
+      "rebased_base": "4916b7a08d8a84d22cdd32966f98609d1dfdff52",
+      "rebased_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/gif-2831-rebased-NOT-FOR-PR.patch",
+      "rebased_sha256": "48f1c94d4e2b22028ec696de9dfbc016fd043800efc95b195d040e7a5259cdf9"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/908",
