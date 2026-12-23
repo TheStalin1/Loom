@@ -1,6 +1,6 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-23T21:25:00Z",
+  "updated_utc": "2026-12-23T21:37:00Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
@@ -19,12 +19,20 @@
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2831",
-      "status": "approved_implementation_started",
+      "status": "portable_tests_passed_provisional_integration_blocked",
       "owner": "loom",
       "scope": "GIFPlayerView frame presentation and clock, new/needed PlatformServices/PlatformMac bridge and GIFTimingTests only. Excludes LottiePlayer source contract, ChunkMediaPlayer seek, MediaBoxAsset and TelegramMediaImages. Preserve filterFrames, protection, timing and stale-generation; no moving untrusted decoding.",
       "comment": "https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8008810268",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8009047114",
-      "next": "Three contributors working on isolated implementation and Linux tests using roxyash/MYRSGRAL shared typed source contract. No PR yet, native Mac playback/performance unverified."
+      "next": "Await MYRSGRAL #2904 finalized typed sample/seek contract and maintainer exact one-line ChatDrawnRows permission https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8009500833. Provisional backup is NOT FOR PR; it may not compile against current main until dependency lands. Do not apply or duplicate GIF scope. No restricted edits. Preserve filterFrames, zero-copy and protected playback.",
+      "base": "5400296151e5d4b728222026937e4f1c065c93f9",
+      "portable_commit": "c145b1747200ce28253b62e1d8329b509ef07505",
+      "portable_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/gif-2831-portable.patch",
+      "portable_sha256": "14bda84945a9786ead64347ca09f21cce38feb96e1ea1d61c3e1223d67668641",
+      "provisional_commit": "b3b17af22f43b5bb0e9aade7456493130519b098",
+      "provisional_backup": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/gif-2831-provisional-NOT-FOR-PR.patch",
+      "provisional_sha256": "8f56f571f695fcc48174fa4a7e1a2d70f47e834a0e9e6037b3c60ca100cbd5a3",
+      "tests": "Actual official GIFTimingTests 26/26 Linux Release (15 new, prior red 4 cases/8 assertions), focused PlatformServices 3/3, native Swift syntax parse only. Diff check clean. No Mac build, playback, memory or performance result."
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/908",
