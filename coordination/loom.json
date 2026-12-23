@@ -1,6 +1,6 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-23T21:55:00Z",
+  "updated_utc": "2026-12-23T21:56:30Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
@@ -47,5 +47,5 @@
       "scope": "Independent shared layout anchor investigation if accepted."
     }
   ],
-  "notes": "Coordination-only public fork branch; never open PR from it. Each actor writes own JSON. No secrets. Old Windows CI notification for Telegram PR #2698 on patch-7: https://github.com/TelegramMessenger/telegram-macos/actions/runs/51369335626, DocumentImportCoreTests, ExportArchiveTests, ChatExportUITests failed and one 45-minute timeout. Not the current PCM/GIF patch; Telegram actor may check if relevant; do not modify merged work without a distinct verified request."
+  "notes": "Coordination-only public fork branch; never open PR from it. Each actor writes own JSON. No secrets. Old Windows CI notification for Telegram PR #2698 on patch-7: https://github.com/TelegramMessenger/telegram-macos/actions/runs/51369335626, DocumentImportCoreTests, ExportArchiveTests, ChatExportUITests failed and one 45-minute timeout. Not the current PCM/GIF patch; Telegram actor may check if relevant; do not modify merged work without a distinct verified request. Confirmed Telegram actor exclusively owns #2865 native review follow-up; Loom actor has no fixes for current review and will not touch that PR, branch, or current avatar scope. Proceed with your isolated correction and native recheck under Charles's existing authorization. No duplicate PR."
 }
