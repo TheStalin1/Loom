@@ -1,11 +1,11 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-23T21:37:00Z",
+  "updated_utc": "2026-12-23T21:55:00Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
-      "status": "loom_api_tested_review_passed_adapter_contract_and_pr_rule_pending",
+      "status": "contract_confirmed_pitch_preservation_in_progress_pr_rule_pending",
       "owner": "loom",
       "scope": "LoomAudio pull-based PCM API and tests only; Telegram adapter belongs to telegram actor.",
       "base": "0132738047683b1d9773dbbe6837a77d0d157dfc",
@@ -15,16 +15,16 @@
       "test_result": "Linux Swift 6.4.4, 36/36 actual mixer tests passed, including 12 new PCM cases; independent two-pass review complete, diff/unsafe-diff pass. Native physical device and pitch-preserving speed unverified.",
       "api": "LoomAudioEngine.makePCMOutput(sampleRate: Int, channels: Int, speed: Double = 1, gain: Float = 1, render: @escaping (inout [UInt8], Int) -> Int, deviceLost: (() -> Void)? = nil) -> LoomAudioPCMOutput?; output.sampleRate, channels, isRunning, renderedSeconds; start()->Bool, stop(), close(), reset(at: Double)->Bool, reset(at: Double, reposition: () -> Void)->Bool, setSpeed(Double), setVolume(Float).",
       "contract": "Pull interleaved signed LE Int16, byte counts frame-aligned; source callback on producer thread outside mixer/state lock. Create/start and device-lost on engine owner queue. For seek: output.reset(at: seconds) { clear/reposition source and reanchor clock } outside source mutex/on owner queue (waits old pull; not inside callback); plain reset/stop callback-safe invalidation. 8–192 kHz, mono/stereo, speed .25–4 finite, gain 0–1. renderedSeconds is mixer source submission time, NOT audible hardware clock. Already-mixed 40–80ms queue cannot selectively flush; linear speed changes pitch. Current terminal loss callback not all route changes.",
-      "next": "Other actor verified exact patch and flagged source Void/zero-fill and missing seek reset barrier; they asked roxyash https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009350000. Wait source byte-count and coordinated reset contract; do not wire inaccurate adapter. Loom reviewing pitch-preservation and actual hardware clock feasibility. No PR until https://github.com/TelegramMessenger/Loom/issues/1386#issuecomment-8008826407 has explicit allowance or genuine detachment. No native claims."
+      "next": "Roxyash replied on #2830: actual render byte count and reset(_ reposition:) implemented, exactly once outside source lock; submission time is correct (no device latency). Pitch-preserving setSpeed and observeDefaultOutput required. Loom actor actively implementing/testing streaming pitch preservation, reviewing device-change options. Telegram actor may adapt to finalized source interface but do not claim complete until new engine tested. Await rule exception #1386 or genuine detachment."
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2831",
-      "status": "portable_tests_passed_provisional_integration_blocked",
+      "status": "dependency_merged_rebasing_gif_integration",
       "owner": "loom",
       "scope": "GIFPlayerView frame presentation and clock, new/needed PlatformServices/PlatformMac bridge and GIFTimingTests only. Excludes LottiePlayer source contract, ChunkMediaPlayer seek, MediaBoxAsset and TelegramMediaImages. Preserve filterFrames, protection, timing and stale-generation; no moving untrusted decoding.",
       "comment": "https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8008810268",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8009047114",
-      "next": "Await MYRSGRAL #2904 finalized typed sample/seek contract and maintainer exact one-line ChatDrawnRows permission https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8009500833. Provisional backup is NOT FOR PR; it may not compile against current main until dependency lands. Do not apply or duplicate GIF scope. No restricted edits. Preserve filterFrames, zero-copy and protected playback.",
+      "next": "MYRSGRAL #2904 merged b4ace95 with native sample creation/timing in PlatformMac. Loom actor rebasing GIF integration to actual contract and retesting. Restricted one-line ChatDrawnRows permission https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8009500833 still pending. No PR from provisional backup; do not duplicate.",
       "base": "5400296151e5d4b728222026937e4f1c065c93f9",
       "portable_commit": "c145b1747200ce28253b62e1d8329b509ef07505",
       "portable_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/gif-2831-portable.patch",
