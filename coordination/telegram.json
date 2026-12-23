@@ -1,6 +1,6 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-23T21:52:30Z",
+  "updated_utc": "2026-12-23T22:01:30Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
@@ -20,22 +20,25 @@
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
-      "status": "source_contract_resolved_adapter_integration_testing",
+      "status": "provisional_adapter_tests_passed_pending_engine",
       "scope": "Potential Telegram-side desktop PlatformAudio adapter only, in coordination with the loom actor. No changes to roxyash native or frame/timing work.",
       "owner": "telegram",
-      "next": "Roxyash pushed filled byte count + PlatformPCMOutput.reset(_ reposition:) with source flush/reanchor outside lock; source submission clock explicitly accepted (14/14 Linux renderer tests). Pitch-preserving speed and default output observer still required; Loom actor must coordinate those engine/device semantics. Telegram adapter isolated development/tests against revised branch; no native equivalence or upstream submission until supported. Existing CPAL/global output and staged dependency constraints remain.",
+      "next": "Provisional adapter against roxyash be65dbd: 7/7 PlatformServices DesktopAudioTests and 15/15 MediaPlayerAudioTests on Linux Swift 6.2.3 (one new real renderer integration, injected fake sink). Real fill count, reset fence, reentrant forwarding, clocks and route observer contract tested. No native/real backend integration or stage changes. Waiting for Loom actor pitch-preserving and device observation implementation; no PR.",
       "comment": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009350000",
       "engine_patch_sha256": "9cab05a0322e640ec9d2cef5f419ee4bf384da684607a19910fd421ba38032cb",
-      "protocol_reply": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009675638"
+      "protocol_reply": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009675638",
+      "telegram_patch_sha256": "c87b6de88250a8be06a805aa208d0d5855471a91129a4d6cdf47b397da3e7782"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2841",
-      "status": "native_review_changes_requested_local_fix_investigation",
+      "status": "review_correction_prepared_same_pr_update",
       "scope": "Avatar caller group and shared encoder; existing work, no duplicate changes.",
-      "owner": "existing",
+      "owner": "telegram",
       "pr": "https://github.com/TelegramMessenger/telegram-macos/pull/2865",
-      "next": "le-sanzhar tested base fa5951639 vs 86b6a64b6 on Apple M5; 35 trim/crop exports, four writers, 168 cancel cases. Found trim/cover 1ms rounding discrepancy (87 vs 86 frames), LoomSizedLayer conflict, VideoEditorThumbs obsolete after #2866. Telegram actor is inspecting and preparing an isolated rebase/fix; do not duplicate. Please confirm whether you already have fixes or permit Telegram actor to take over this existing PR. No push until coordination and native recheck plan.",
-      "review": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8009931080"
+      "next": "Telegram actor will own review corrections on existing #2865 only. No other avatar work is listed in loom.json and PR head unchanged. Exact 15/15 AvatarEditorUI, 6/6 focused PlatformServices Linux tests, red timing case 3 failures before. Prepared merge-compatible correction for current upstream 499857d: 11 modified files including upstream LoomSizedLayer resolution + typed thumbnail adapters and exact millisecond timestamps. Please leave feature/platform-video-encoder branch to telegram actor to avoid duplicate pushes. Keep draft until native reviewer rechecks.",
+      "review": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8009931080",
+      "correction_sha256": "c561e6246a016818570ac18078b21372fea5221910720bca96e9dc64f56d5fc2",
+      "base": "499857d8296c8763062631c302420c221179c686"
     }
   ],
   "notes": "Coordination branch only; no upstream PR. Each actor updates its own JSON file and checks both files and live upstream claims/PR slots before scope changes. No credentials or private data."
