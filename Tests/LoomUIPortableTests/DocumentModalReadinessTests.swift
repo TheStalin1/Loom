@@ -16,6 +16,7 @@ final class DocumentModalReadinessTests: XCTestCase {
         XCTAssertEqual(presentations, 1)
         XCTAssertEqual(cancellations, 0)
         readiness.cancel()
+        XCTAssertFalse(readiness.canStart)
         XCTAssertEqual(cancellations, 1)
     }
 
@@ -50,7 +51,9 @@ final class DocumentModalReadinessTests: XCTestCase {
                 if presentations == 1 { notify?() }
             }
         }
+        XCTAssertTrue(readiness.canStart)
         show()
+        XCTAssertFalse(readiness.canStart)
         show()
         XCTAssertEqual(presentations, 0)
         notify?()
@@ -59,6 +62,7 @@ final class DocumentModalReadinessTests: XCTestCase {
         XCTAssertEqual(presentations, 1)
         XCTAssertEqual(cancellations, 0)
         readiness.cancel()
+        XCTAssertFalse(readiness.canStart)
         XCTAssertEqual(cancellations, 1)
     }
 
