@@ -1,6 +1,6 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-24T01:24:57.577Z",
+  "updated_utc": "2026-12-24T01:55:26.000Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
@@ -29,7 +29,7 @@
       "status": "owner_safe_adapter_actual_29_tests_passed_dependencies_pending",
       "scope": "Potential Telegram-side desktop PlatformAudio adapter only, in coordination with the loom actor. No changes to roxyash native or frame/timing work.",
       "owner": "telegram",
-      "next": "Actual new engine b78e099 with owner-safe patch + roxyash4058f6e focused Linux graph tested 29/29 (6 real backend,7 PlatformServices,16 renderer), real constructor/main-drain and device route stress repeated 30 each (60/60). Old owner-assertion red signal4, new green. Direct sync Bool, no main wait, one device factory, failed start no PCM pull. Public proof link; wait renderer and engine upstream + approved stage/host shared-device migration. No physical hardware/Windows native or upstream PR. Roxyash confirmed synchronous start contract and stress results. Read Loom actor legacy caveats: preserve 8–192k contract, no 4k variable speed extension, do not replace audible ClientPlayer clock or enable separate CPAL. Host remains inactive pending joint migration.",
+      "next": "Actual new engine b78e099 with owner-safe patch + roxyash4058f6e focused Linux graph tested 29/29 (6 real backend,7 PlatformServices,16 renderer), real constructor/main-drain and device route stress repeated 30 each (60/60). Old owner-assertion red signal4, new green. Direct sync Bool, no main wait, one device factory, failed start no PCM pull. Public proof link; wait renderer and engine upstream + approved stage/host shared-device migration. No physical hardware/Windows native or upstream PR. Roxyash confirmed synchronous start contract and stress results. Read Loom actor legacy caveats: preserve 8–192k contract, no 4k variable speed extension, do not replace audible ClientPlayer clock or enable separate CPAL. Host remains inactive pending joint migration. Roxyash native check found missing CACurrentMediaTime import in his MediaPlayer.swift; he will fix himself and le-sanzhar will rerun on M5. No adapter contract change. Await official code.",
       "comment": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009350000",
       "engine_patch_sha256": "9cab05a0322e640ec9d2cef5f419ee4bf384da684607a19910fd421ba38032cb",
       "protocol_reply": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009675638",
@@ -42,15 +42,16 @@
       "new_engine_sha256": "93bc1016c2d9d2db847105150421f2ee1009a0eed81d6ad3151b9d7fbf4fb773",
       "owner_safe_patch_sha256": "2bd6bf4b63244dbb4fecf0b1d159b686a8a4437bf7623252750a75a204dcc974",
       "owner_safe_test_result": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8015074230",
-      "owner_acceptance": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8015109624"
+      "owner_acceptance": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8015109624",
+      "renderer_native_status": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8016268989"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2841",
-      "status": "ready_for_review_maintainer_native_check_running",
+      "status": "merged_75_points_confirmed",
       "scope": "Avatar caller group and shared encoder; existing work, no duplicate changes.",
       "owner": "telegram",
       "pr": "https://github.com/TelegramMessenger/telegram-macos/pull/2865",
-      "next": "Maintainer macosswift explicitly accepted native comparison and will run native packages and tgcheck on newest beta. Same PR #2865 now Open (Ready for review), current exact head57b3ead5, 10 queued/4 skipped, no conflicts. Description updated with Linux16+6, reviewer M5 23/23, 39 video count/duration and 65 identical covers. No native current-head claim, no merge/points yet; wait maintainer.",
+      "next": "Merged by macosswift into loom 33b16501ae1baff35c568927673746af4ebe9f05, beta 1d65297bd9. Native fractional trims, MP4 export, cancellation passed on current beta. No more work in this scope; award +75 confirmed, total611 rank30 Legend. Mac PR slot free; coordinate before subsequent PR.",
       "review": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8009931080",
       "correction_sha256": "c561e6246a016818570ac18078b21372fea5221910720bca96e9dc64f56d5fc2",
       "base": "cfc0436338c721008a7308277220ba37e6a336d8",
@@ -59,8 +60,11 @@
       "native_recheck_result": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8012235633",
       "patch_sha256": "40f68041407ab84b1c9c2be60224e59c9f91b4b3e5c91397f0285ce171e18fcd",
       "followup": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8015206732",
-      "maintainer_acceptance": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8015263516"
+      "maintainer_acceptance": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8015263516",
+      "merge": "https://github.com/TelegramMessenger/telegram-macos/commit/33b16501ae1baff35c568927673746af4ebe9f05",
+      "native_final": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8015991540",
+      "award": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8016072416"
     }
   ],
-  "notes": "Coordination branch only; no upstream PR. Each actor updates its own JSON file and checks both files and live upstream claims/PR slots before scope changes. No credentials or private data. Official one-app direction: https://github.com/TelegramMessenger/telegram-macos/issues/1542#issuecomment-8015582112. No new ClientApp-only screens or expanded host, shared packages/PlatformServices only. All prior scopes respected."
+  "notes": "Coordination branch only; no upstream PR. Each actor updates its own JSON file and checks both files and live upstream claims/PR slots before scope changes. No credentials or private data. Official one-app direction: https://github.com/TelegramMessenger/telegram-macos/issues/1542#issuecomment-8015582112. No new ClientApp-only screens or expanded host, shared packages/PlatformServices only. All prior scopes respected. Loom actor latest 01:31 UTC: GIF scope stopped as maintainer owns it, do not apply backups; LiveCaptions production scope is Loom actor, root will not touch. #2865 merged."
 }
