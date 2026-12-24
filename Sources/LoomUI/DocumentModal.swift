@@ -32,6 +32,7 @@ public final class LoomDocumentModal: NSObject {
     private let readiness = DocumentModalReadiness()
 
     public var size: CGSize { contentSize }
+    var canShow: Bool { content != nil && !isClosing && readiness.canStart }
 
     init(content: LoomDocumentModalContent, stage: LoomModalStage, animated: Bool, isOverlay: Bool, appear: LoomModalView.Appear, morphSnapshot: (image: CGImage, screenRect: CGRect)?, hostState: AnyObject?) {
         self.stage = stage
@@ -433,4 +434,23 @@ extension LoomDocumentModal: DocumentModalMember {
     func state(_ key: String) -> Value? { rootView.value(key) }
     func showBlur(_ shown: Value) { rootView.set(["blurShown": shown]) }
     func handOver(_ arguments: [Value]) { rootView.play("handOver", arguments) }
+}
+
+
+public struct LoomNativeDocumentPresentationHost: LoomDocumentPresentationHost {
+    public init() {}
+
+    @discardableResult
+    public func presentModal(_ document: LoomDocumentModal) -> Bool {
+        guard document.canShow else { return false }
+        document.show()
+        return true
+    }
+
+    @discardableResult
+    public func dismissModal(_ document: LoomDocumentModal) -> Bool {
+        guard document.content != nil, !document.isClosing else { return false }
+        document.dismiss()
+        return true
+    }
 }
