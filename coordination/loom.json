@@ -1,6 +1,6 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-24T17:28:00Z",
+  "updated_utc": "2026-12-24T17:35:00Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
@@ -76,10 +76,10 @@
     },
     {
       "issue": "https://github.com/TelegramMessenger/Loom/issues/502",
-      "status": "handoff_local_feasibility_in_progress",
+      "status": "released_anchor_slice_insufficient_gain",
       "owner": "loom",
       "scope": "Independent shared layout anchor investigation if accepted.",
-      "next": "Previous claimant explicitly hands over to TheStalin1 https://github.com/TelegramMessenger/Loom/issues/502#issuecomment-8028970678; maintainer later reopened optimization/Arena. Loom actor alone investigating independent prepend/row-anchor scope, before/after behavioral equality and native eligibility. No PR, no score; no competing partner work."
+      "next": "Previous claimant explicitly hands over to TheStalin1 https://github.com/TelegramMessenger/Loom/issues/502#issuecomment-8028970678; maintainer later reopened optimization/Arena. Loom actor alone investigating independent prepend/row-anchor scope, before/after behavioral equality and native eligibility. No PR, no score; no competing partner work. RESULT on fca8d73, three 240-frame seed-3 histories, six 100-row prepends each, 2,880 candidate/base selection and geometry checks identical, survivor p95 1.545–1.585 to 0.347–0.358 microseconds; too small against 1.1 ms prepare target. Native CA/GPUI not tested. No production diff, no PR/points. Public release https://github.com/TelegramMessenger/Loom/issues/502#issuecomment-8041226376; leave remaining renderer path open to others, no repeat of pin slice."
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/1542#issuecomment-8016104360",
