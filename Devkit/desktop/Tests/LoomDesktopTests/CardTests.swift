@@ -118,6 +118,28 @@ final class CardTests: XCTestCase {
         return try XCTUnwrap(Desktop.card).frame
     }
 
+    func testDocumentPresentationHostShowsAndDismissesInWindow() throws {
+        try write("page", "Rect()")
+        try write("modal", """
+        meta presentation = "modal"
+        state count = 1
+        Rect().frame(width: count * 10, height: 20)
+        """)
+        try start()
+        let base = try XCTUnwrap(page)
+        let modal = try Screen(Options([path("modal")]), state: ["count": .int(3)])
+        let host = DesktopDocumentPresentationHost(opener: base)
+        XCTAssertTrue(try host.presentModal(modal))
+        XCTAssertFalse(try host.presentModal(modal))
+        draw()
+        XCTAssertTrue(top === modal)
+        XCTAssertTrue(Desktop.card?.isModal == true)
+        XCTAssertEqual(modal.runtime.value(of: "count"), .int(3))
+        XCTAssertTrue(host.dismissModal(modal))
+        XCTAssertFalse(host.dismissModal(modal))
+        XCTAssertTrue(top === base)
+    }
+
     func testAModalWithPagesOpensAtItsFinalHeight() throws {
         let frame = try openModal("""
         meta width = 300
