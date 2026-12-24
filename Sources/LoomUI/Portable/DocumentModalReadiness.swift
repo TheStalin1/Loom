@@ -8,6 +8,7 @@ final class DocumentModalReadiness {
 
     private var state = State.idle
     private var cancelSubscription: (() -> Void)?
+    var canStart: Bool { if case .idle = state { return true }; return false }
 
     func start(_ subscribe: (@escaping () -> Void) -> () -> Void, present: @escaping () -> Void) {
         guard case .idle = state else { return }
