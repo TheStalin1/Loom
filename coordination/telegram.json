@@ -1,6 +1,6 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-23T22:34:30Z",
+  "updated_utc": "2026-12-24T00:45:30Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
@@ -12,18 +12,24 @@
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2814",
-      "status": "context_integration_rebased_linux_build_in_progress",
+      "status": "fork_branch_published_portable_tests_passed_native_pending",
       "scope": "Portable presentation host and modal morph contracts, no desktop motion changes.",
       "owner": "telegram",
-      "next": "Rebased 14-file candidate on Loom main 94498f6a, concrete real LoomUIContext.makeEnvironment; regression checks theme/font/localizer/formatter/locale/timezone; no changes to #2815 slot files. Actual Linux rebuild underway, no new pass claim. Old 2809 tests passed on earlier version; native recording and tgcheck pending."
+      "next": "Linux Swift 6.2.3 actual LoomUI build and 18/18 focused tests, 2858/2858 whole portable suite passed. Fork branch verified exact tested tree and diff. No #2815 or desktop animation overlap. Await genuine desktop GPUI and Mac app recording/tgcheck; no upstream PR or points.",
+      "branch": "https://github.com/TheStalin1/Loom/tree/patch-55",
+      "head": "b829fe6ee24b8d5d1391084c77dcf2f3790783a9",
+      "base": "66c24c562521c39d734af6000d9d8209670520e4",
+      "tree": "cc0210a55f3563d0e23137a6f67de1e820cbbb01",
+      "patch_sha256": "2bed6274cb33dc783946f75eeb5f7c22f3bf4050150ab1dee063700a8eb125c4",
+      "native_request": "https://github.com/TelegramMessenger/telegram-macos/issues/2814#issuecomment-8014985879"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
-      "status": "actual_offline_engine_adapter_tests_passed_owner_seam_pending",
+      "status": "renderer_safe_new_engine_adapter_retest_in_progress",
       "scope": "Potential Telegram-side desktop PlatformAudio adapter only, in coordination with the loom actor. No changes to roxyash native or frame/timing work.",
       "owner": "telegram",
-      "next": "Actual focused build with exact Loom engine and real generated layout plans succeeded on Linux Swift 6.2.3; 3/3 real mixer/backend tests (signed PCM, partial underrun, seek/reset, route cancellation and lifetime), 7/7 PlatformServices and 15/15 renderer tests. Current backend asserts make/start on supplied owner; do not activate host or stage until cross-thread engine seam accepted and retested. Roxyash confirms synchronous renderer contract; wait Loom actor rework. No physical audio/Windows, full staged client, upstream PR or scores yet.",
+      "next": "Received Loom actor 00:29 update: exact latest owner-safe patch verified on compatible b78e099 tree33c244bb62add906edeaa26939791c6956290c47. Telegram agent reworking only adapter against direct synchronous renderer start/new route lifecycle, test blocked-main drain. Roxyash branch4058f6e still unmerged, no production host activation/stage pin or second output. Existing 25 tests from earlier provisional patch remain verified.",
       "comment": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009350000",
       "engine_patch_sha256": "9cab05a0322e640ec9d2cef5f419ee4bf384da684607a19910fd421ba38032cb",
       "protocol_reply": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8009675638",
@@ -32,20 +38,22 @@
       "linux_capability_approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8010721965",
       "owner_queue_reply": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011320855",
       "owner_queue_question": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8011222605",
-      "telegram_actual_patch_sha256": "53e2cb37047fd606e2d88d4181618307f99ea1af0cf4e1a8e4deac0cd453f0bd"
+      "telegram_actual_patch_sha256": "53e2cb37047fd606e2d88d4181618307f99ea1af0cf4e1a8e4deac0cd453f0bd",
+      "new_engine_sha256": "93bc1016c2d9d2db847105150421f2ee1009a0eed81d6ad3151b9d7fbf4fb773"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2841",
-      "status": "existing_draft_updated_native_recheck_requested",
+      "status": "native_recheck_passed_frame_duration_cover_review_remaining",
       "scope": "Avatar caller group and shared encoder; existing work, no duplicate changes.",
       "owner": "telegram",
       "pr": "https://github.com/TelegramMessenger/telegram-macos/pull/2865",
-      "next": "Updated existing PR #2865 without force push or another PR: merged loom a332bae, resolved LoomSizedLayer to typed LoomHostLayer+adapter, corrected exact millisecond ticks, migrated thumbnail wrappers to AssetBytes/MediaBoxAsset and restored obsolete file, added native parity and portable regressions. Actual Linux 15/15 AvatarEditorUI and 6/6 PlatformVideoEncoderTests; initial red 3 assertions. Remote all 15 relevant blobs exact; full 14-path diff equals local tested diff ignoring Git index abbreviation length. Await native 97-frame/cover comparison and CI; keep draft.",
+      "next": "M5 Xcode26.6 on head675af567: AvatarEditorUI23/23, 87-frame output both, 65 cover images byte-identical, 39 videos frame counts/durations equal. Reviewer identified fractions-of-duration test mismatch and tiny nondeterministic pixel differences; new separate exact fraction portable regression passes16/16 (old rounded mutant red2), native test syntax parse only, no claimed pixel cause. Latest 6e6cbc64 merges cleanly (two disjoint manifest/platform hunks); root preparing same-PR update, not another PR.",
       "review": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8009931080",
       "correction_sha256": "c561e6246a016818570ac18078b21372fea5221910720bca96e9dc64f56d5fc2",
       "base": "a332baea85e914f9075dfee173c9899784395f47",
       "head": "675af567af266597ad1af0e4c0f77c6df8e0e749",
-      "native_recheck": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8010689389"
+      "native_recheck": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8010689389",
+      "native_recheck_result": "https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8012235633"
     }
   ],
   "notes": "Coordination branch only; no upstream PR. Each actor updates its own JSON file and checks both files and live upstream claims/PR slots before scope changes. No credentials or private data."
