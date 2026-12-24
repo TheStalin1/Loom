@@ -941,14 +941,6 @@ public protocol LoomMorphCornerProviding: AnyObject {
     var morphCorners: CACornerMask { get }
 }
 
-extension LoomModalMorphContext {
-    public static var current: (() -> NSView?)? {
-        sources.current.map { source in { source() as? NSView } }
-    }
-
-    public static func consumeOwner() -> NSView? { takeOwner() as? NSView }
-}
-
 extension LoomModalMorph {
     static func systemBeep() { NSSound.beep() }
 
@@ -1216,21 +1208,7 @@ public protocol LoomDocumentModalContent: AnyObject {
 }
 
 extension LoomDocumentModal {
-    public struct Chrome {
-        public var document: Document
-        public var state: [String: Value]
-        public var context: LoomUIContext
-        public var images: [String: CGImage]
-        public var footerView: NSView?
-
-        public init(document: Document, state: [String: Value], context: LoomUIContext, images: [String: CGImage] = [:], footerView: NSView? = nil) {
-            self.document = document
-            self.state = state
-            self.context = context
-            self.images = images
-            self.footerView = footerView
-        }
-    }
+    public typealias Chrome = LoomDocumentChrome
 
     public struct Bindings: ModalInputHandlers {
         public var responder: (() -> NSResponder?)?
@@ -1583,21 +1561,7 @@ private extension LoomDocumentModalImageStore where Image == CGImage {
     }
 }
 
-public protocol InteractionContentViewProtocol: AnyObject {
-    func contentInteractionView(for stableId: AnyHashable, animateIn: Bool) -> NSView?
-    func contentInteractionAnchor(for stableId: AnyHashable, animateIn: Bool) -> InteractionContentAnchor?
-    func interactionControllerDidFinishAnimation(interactive: Bool, for stableId: AnyHashable)
-    func addAccesoryOnCopiedView(for stableId: AnyHashable, view: NSView)
-}
-
-public extension InteractionContentViewProtocol {
-    func contentInteractionView(for stableId: AnyHashable, animateIn: Bool) -> NSView? { nil }
-    func addAccesoryOnCopiedView(for stableId: AnyHashable, view: NSView) {}
-
-    func contentInteractionAnchor(for stableId: AnyHashable, animateIn: Bool) -> InteractionContentAnchor? {
-        contentInteractionView(for: stableId, animateIn: animateIn).map(InteractionContentAnchor.init(view:))
-    }
-}
+public typealias LoomInteractionNativeView = NSView
 
 public struct InteractionContentAnchor {
     public struct Region {
@@ -1629,6 +1593,12 @@ public struct InteractionContentAnchor {
             snapshot.wantsLayer = true
             snapshot.layer?.contents = LoomModalMorph.controlImage(view, rect: region)
             return snapshot
+        }
+
+        public func snapshotImage() -> LoomPixelImage? {
+            if let region { return LoomModalMorph.controlImage(view, rect: region) }
+            guard let snapshot = snapshotView() else { return nil }
+            return LoomModalMorph.picture(snapshot.layer?.contents)
         }
 
         public func transitionImage() -> LoomImage? {
