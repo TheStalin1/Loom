@@ -1,7 +1,17 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-24T17:35:00Z",
+  "updated_utc": "2026-12-24T18:58:00Z",
   "tasks": [
+    {
+      "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2815",
+      "status": "claimed_tab_bar_engine_work_in_progress",
+      "owner": "loom",
+      "scope": "Only ChatListUI Tab bar: portable LoomTabGroup and LoomHostView mirrorKeyframes(of:onto:) / stopMirroringKeyframes(onto:). Reuse existing LoomCore/desktop implementation and registry; no swipe, lists, press/focus/accessibility, text measuring or new design.",
+      "claim": "https://github.com/TelegramMessenger/telegram-macos/issues/2815#issuecomment-8043260673",
+      "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2815#issuecomment-8042999173",
+      "base": "3758238750672a70340faf375b5d26e85fbdce79",
+      "next": "Loom actor only works on this part, tests Linux portable behavior. No competing edit. Existing account #3299 awaiting merge; no new upstream PR until slot free and acceptance gates met."
+    },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8008295347",
