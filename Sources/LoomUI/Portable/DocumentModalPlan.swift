@@ -2,10 +2,6 @@ import Foundation
 import LoomCore
 import LoomLayoutPlans
 
-#if LOOM_PORTABLE
-public enum LoomDocumentModal {}
-#endif
-
 extension LoomDocumentModal {
     public enum KeyResult {
         case invoked
