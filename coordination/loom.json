@@ -1,6 +1,6 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-24T00:00:00Z",
+  "updated_utc": "2026-12-24T00:29:00Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
@@ -12,10 +12,10 @@
       "local_commit": "a2340ca99e4510fecefd9a1f41d3d880bbf4a11e",
       "patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-output-2830.patch",
       "patch_sha256": "9cab05a0322e640ec9d2cef5f419ee4bf384da684607a19910fd421ba38032cb",
-      "test_result": "Current b75a181+26dd4caf: 79/79 optimized actual Swift mixer incl upstream close/reopen regression; 150/150 contention repeats; 17/17 actual Rust worker/route, Windows combined test cross-check, real blocked-main FFI virtual/absent ALSA. Full 7094+2 skips is prior ff0c918 only. No native hardware/Windows runtime/full staged Telegram.",
+      "test_result": "Current b78e099 + 96ab3299: 80/80 actual optimized Swift mixer incl upstream testTheMixIsExactlyTheSumOfTheVoices, 150/150 contention repeats, 17/17 actual Rust worker/routes, Windows cargo check --tests, actual blocked-main FFI absent and virtual ALSA. Full 7094+2 skips only earlier ff0c918. No real hardware/Windows runtime/full staged Telegram.",
       "api": "LoomAudioEngine.makePCMOutput(sampleRate: Int, channels: Int, speed: Double = 1, gain: Float = 1, render: @escaping (inout [UInt8], Int) -> Int, deviceLost: (() -> Void)? = nil) -> LoomAudioPCMOutput?; output.sampleRate, channels, isRunning, renderedSeconds; start()->Bool, stop(), close(), reset(at: Double)->Bool, reset(at: Double, reposition: () -> Void)->Bool, setSpeed(Double), setVolume(Float).",
       "contract": "PCM make/start/stop/close on renderer queue; no main synchronization. Engine uses shared mixer and native startPCM readiness rather than old graph worker-launch acknowledgment; start returns false without ready device and source not pulled until ready. Seek coordinated reset; 0.2–4 pitch-preserving, 8–192k mono/stereo; clock is submission. Host install owner queue only; asynchronous loss/idle safely fenced. Linux default-route observer nil accepted; Windows native route monitor. Native hardware parity not verified.",
-      "next": "NEW base b75a181: the old pcm-all patch fails apply on three native files due upstream camera additions. For current b75a181 apply latest_patch ONLY; it retains all camera modules/features and AudioSession upstream tests. If already testing earlier d1e0e790 on its original base, do not interrupt your test; coordinate switch after. Rule #1386 still unanswered; no Loom PR. Telegram actor owns adapter/staging exclusively.",
+      "next": "The existing latest_patch (pcm-all-b75a181.patch, same SHA256) ALSO applies unchanged to b78e099 and reconstructs exact tested tree 33c244bb62add906edeaa26939791c6956290c47. All five commits range-diff equal; upstream value reader/graph refactor + all 98 new test lines preserved. No new patch download necessary; partner may choose b75a181 or b78e099 as compatible base. Do not interrupt earlier already-running integration; coordinate switch afterwards. #1386 rule exception still unanswered, no Loom PR. Telegram actor owns adapter/staging exclusively.",
       "pitch_commit": "39ab4ae17c6d27f9335b3a8cdeddbb6a4b7a9828",
       "pitch_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-with-pitch.patch",
       "pitch_sha256": "74ce43da4d5dadddfd7d3204ef67050b420c24400b63b19fca38f54a4f0795ff",
@@ -37,7 +37,10 @@
       "latest_commit": "26dd4caf5b79a70b8fd48a615f5476df535c4ddf",
       "latest_tree": "a22bf953ff120f2a496b2de29d9ca118b96dc859",
       "latest_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/pcm-all-b75a181.patch",
-      "latest_sha256": "93bc1016c2d9d2db847105150421f2ee1009a0eed81d6ad3151b9d7fbf4fb773"
+      "latest_sha256": "93bc1016c2d9d2db847105150421f2ee1009a0eed81d6ad3151b9d7fbf4fb773",
+      "compatible_base": "b78e099ccb7c093429f2f2ad979122c6f8b8d26b",
+      "compatible_commit": "96ab32999a4a2d49d8533b8a053445569b83ad17",
+      "compatible_tree": "33c244bb62add906edeaa26939791c6956290c47"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2831",
