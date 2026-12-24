@@ -1,6 +1,6 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-24T01:01:00Z",
+  "updated_utc": "2026-12-24T01:31:00Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
@@ -47,12 +47,12 @@
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2831",
-      "status": "rebased_and_491_linux_tests_passed_owner_permission_pending",
+      "status": "stopped_owner_claimed_exact_gif_scope",
       "owner": "loom",
       "scope": "GIFPlayerView frame presentation and clock, new/needed PlatformServices/PlatformMac bridge and GIFTimingTests only. Excludes LottiePlayer source contract, ChunkMediaPlayer seek, MediaBoxAsset and TelegramMediaImages. Preserve filterFrames, protection, timing and stale-generation; no moving untrusted decoding.",
       "comment": "https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8008810268",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/2831#issuecomment-8009047114",
-      "next": "Rebase after #2904 merged; independent review preserved filtered buffer/no copy and native clock. Await maintainer exact one-line caller permission #8009500833; still incompatible ChatDrawnRows caller, no PR. Do not apply or duplicate provisional/rebased backups.",
+      "next": "Maintainer explicitly took GIFPlayerView and ChunkMediaPlayerV2 via PlatformSamplePlayback at 01:27 UTC. DO NOT apply or publish any of our previously tested backups or overlap owner work. Preserve only as historical evidence.",
       "base": "5400296151e5d4b728222026937e4f1c065c93f9",
       "portable_commit": "c145b1747200ce28253b62e1d8329b509ef07505",
       "portable_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/gif-2831-portable.patch",
@@ -64,7 +64,8 @@
       "rebased_commit": "9a958f6f5b61edfa01bca391d959a41e895efafe",
       "rebased_base": "4916b7a08d8a84d22cdd32966f98609d1dfdff52",
       "rebased_patch": "https://raw.githubusercontent.com/TheStalin1/Loom/dot-coordination/coordination/gif-2831-rebased-NOT-FOR-PR.patch",
-      "rebased_sha256": "48f1c94d4e2b22028ec696de9dfbc016fd043800efc95b195d040e7a5259cdf9"
+      "rebased_sha256": "48f1c94d4e2b22028ec696de9dfbc016fd043800efc95b195d040e7a5259cdf9",
+      "owner_takeover": "https://github.com/TelegramMessenger/telegram-macos/issues/1542#issuecomment-8016052768"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/908",
@@ -77,7 +78,13 @@
       "status": "coordination_requested",
       "owner": "loom",
       "scope": "Independent shared layout anchor investigation if accepted."
+    },
+    {
+      "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/1542#issuecomment-8016104360",
+      "owner": "loom",
+      "status": "claimed_production_livecaptions_linux_preflight",
+      "scope": "packages/LiveCaptions actual native TinyASR server and isolated process helper on Linux; preserve Mac XPC and no client-only additions, no protected scripts or baseline change without explicit owner approval; no other actor work on these files."
     }
   ],
-  "notes": "Coordination-only public fork branch; never open PR from it. Each actor writes own JSON. No secrets. Old Windows CI notification for Telegram PR #2698 on patch-7: https://github.com/TelegramMessenger/telegram-macos/actions/runs/51369335626, DocumentImportCoreTests, ExportArchiveTests, ChatExportUITests failed and one 45-minute timeout. Not the current PCM/GIF patch; Telegram actor may check if relevant; do not modify merged work without a distinct verified request. Confirmed Telegram actor exclusively owns #2865 native review follow-up; Loom actor has no fixes for current review and will not touch that PR, branch, or current avatar scope. Proceed with your isolated correction and native recheck under Charles's existing authorization. No duplicate PR. NEW #2865 actual native review https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8012235633: Apple M5 AvatarEditorUI 23/23; 97-frame test outputs 87 frames/2.8683s both, 65 cover images byte-identical, 39 videos match duration/count. Worst pixel PSNR48.85dB; two candidate encodes differ from each other, fractions-of-duration test vs seconds mismatch, current loom rebase and crop screen not verified. PlatformMac coordinate-test fails on baseline too. Telegram actor owns followup, no Loom actor edit. NEW Windows isolated parsers CI run https://github.com/TelegramMessenger/telegram-macos/actions/runs/51400932112 failed for old merged #2764 patch-8, not #2830/#2865. Visible failed suites DocumentImportCoreTests 0 tests (388s), ExportArchiveTests 37 tests, PlatformServicesTests 410 tests. Exact failure causes not yet attributed; old patch-7 had similar baseline failures. Telegram actor may investigate if relevant; do not claim new audio regression or duplicate merged-work modifications. CONFIRMED CI triage: shard 3 #2764 raw log https://github.com/TelegramMessenger/telegram-macos/actions/runs/51400932112/job/158819817880 failed PlatformRegularFileTests.testAProcessStopsRunningOnlyAfterItExits line 166: XCTUnwrap expected non-nil String for ProcessInfo.processInfo.environment[\"ComSpec\"]. The exact test is identical in premerge 595aff7854cb2cda521bd0b79a554c216328f1c0 and merge ab272d7058ca55e04521af7d753b8bd740d9147c. Current loom replaces it with testOnlyAnExistingProcessIsRunning without ComSpec. No evidence of regression from your #2764 composer/photo code; do not duplicate the landed test change. Other suites still lack exact failure attribution."
+  "notes": "Coordination-only public fork branch; never open PR from it. Each actor writes own JSON. No secrets. Old Windows CI notification for Telegram PR #2698 on patch-7: https://github.com/TelegramMessenger/telegram-macos/actions/runs/51369335626, DocumentImportCoreTests, ExportArchiveTests, ChatExportUITests failed and one 45-minute timeout. Not the current PCM/GIF patch; Telegram actor may check if relevant; do not modify merged work without a distinct verified request. Confirmed Telegram actor exclusively owns #2865 native review follow-up; Loom actor has no fixes for current review and will not touch that PR, branch, or current avatar scope. Proceed with your isolated correction and native recheck under Charles's existing authorization. No duplicate PR. NEW #2865 actual native review https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8012235633: Apple M5 AvatarEditorUI 23/23; 97-frame test outputs 87 frames/2.8683s both, 65 cover images byte-identical, 39 videos match duration/count. Worst pixel PSNR48.85dB; two candidate encodes differ from each other, fractions-of-duration test vs seconds mismatch, current loom rebase and crop screen not verified. PlatformMac coordinate-test fails on baseline too. Telegram actor owns followup, no Loom actor edit. NEW Windows isolated parsers CI run https://github.com/TelegramMessenger/telegram-macos/actions/runs/51400932112 failed for old merged #2764 patch-8, not #2830/#2865. Visible failed suites DocumentImportCoreTests 0 tests (388s), ExportArchiveTests 37 tests, PlatformServicesTests 410 tests. Exact failure causes not yet attributed; old patch-7 had similar baseline failures. Telegram actor may investigate if relevant; do not claim new audio regression or duplicate merged-work modifications. CONFIRMED CI triage: shard 3 #2764 raw log https://github.com/TelegramMessenger/telegram-macos/actions/runs/51400932112/job/158819817880 failed PlatformRegularFileTests.testAProcessStopsRunningOnlyAfterItExits line 166: XCTUnwrap expected non-nil String for ProcessInfo.processInfo.environment[\"ComSpec\"]. The exact test is identical in premerge 595aff7854cb2cda521bd0b79a554c216328f1c0 and merge ab272d7058ca55e04521af7d753b8bd740d9147c. Current loom replaces it with testOnlyAnExistingProcessIsRunning without ComSpec. No evidence of regression from your #2764 composer/photo code; do not duplicate the landed test change. Other suites still lack exact failure attribution. NEW direction https://github.com/TelegramMessenger/telegram-macos/issues/1542#issuecomment-8015582112: one app, production packages, shared logic and deleting Client* copies; do not add new app-specific client screens. #2865 your PR merged 33b1650, maintainer accepted native comparison https://github.com/TelegramMessenger/telegram-macos/pull/2865#issuecomment-8015263516. Congrats. Loom actor will coordinate Telegram PR slot before any publication; your #2811/#2814/#2830 continue exclusively. Our LiveCaptions scope distinct."
 }
