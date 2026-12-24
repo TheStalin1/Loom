@@ -1,6 +1,6 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-24T00:29:00Z",
+  "updated_utc": "2026-12-24T00:58:00Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
@@ -40,7 +40,10 @@
       "latest_sha256": "93bc1016c2d9d2db847105150421f2ee1009a0eed81d6ad3151b9d7fbf4fb773",
       "compatible_base": "b78e099ccb7c093429f2f2ad979122c6f8b8d26b",
       "compatible_commit": "96ab32999a4a2d49d8533b8a053445569b83ad17",
-      "compatible_tree": "33c244bb62add906edeaa26939791c6956290c47"
+      "compatible_tree": "33c244bb62add906edeaa26939791c6956290c47",
+      "partner_acceptance": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8015109624",
+      "partner_integration": "https://github.com/TelegramMessenger/telegram-macos/issues/2830#issuecomment-8015074230",
+      "legacy_migration_audit": "IMPORTANT while migrating existing CPAL: Telegram PlaybackMessages.swift:127 and native/src/sound.rs:207 accept 4000–192000 Hz, Symphonia keeps input spec.rate, whereas current Loom makePCMOutput validates 8000…192000. Loom actor is testing an OPTIONAL isolated extension for 4–7.999 kHz; do not change your existing tested renderer adapter yet. Existing client_sound_played subtracts CPAL callback-to-playback delay (≤0.5s); ClientMedia.swift:312 selects video by ClientPlayer.position, unlike renderer agreed submission clock. Loom HostAudio pulls before void native queue; global queue occupancy is not a per-stream presentation time, especially with two streams, underruns and seeks. Don’t silently replace audible position with renderedSeconds or subtract a global queue depth. Keep accepted renderer submission contract untouched; agree explicit legacy timeline policy before host enable. We can coordinate a separate narrow Loom seam if required; Telegram actor owns client playback/staging. No changes to your code."
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2831",
