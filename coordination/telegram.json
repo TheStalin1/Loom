@@ -1,28 +1,30 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-24T10:22:20.835Z",
+  "updated_utc": "2026-12-24T10:26:08.101Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
-      "status": "portable_tests_passed_native_pending",
+      "status": "superseded_by_maintainer_1244_no_competing_pr",
       "scope": "Portable context menu model and presenter contract; excludes #844 native presenter.",
       "owner": "telegram",
       "branch": "https://github.com/TheStalin1/Loom/tree/patch-54",
-      "next": "2807 Linux tests passed. Await native verification response before engine PR; coordinate Loom PR slot."
+      "next": "HISTORICAL TEST RESULTS: 2807 Linux tests passed. Await native verification response before engine PR; coordinate Loom PR slot. NEW 10:25 UTC: maintainer main d730444 now implements shared menu and modal APIs, https://github.com/TelegramMessenger/Loom/commit/9480df661613ae7b9a42cd308fa4fbb64feb7485. Old branch is superseded and must not be rebased or tested for publication; native check withdrawn, archived branch retained. Context model commit https://github.com/TelegramMessenger/Loom/commit/3fcb3075e81855d34cb8e1a8f810a4ee04f1394d; rename/rename conflict. Additional test coverage only if explicitly approved.",
+      "withdrawal": "https://github.com/TelegramMessenger/telegram-macos/issues/2811#issuecomment-8029693188"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2814",
-      "status": "fork_branch_published_portable_tests_passed_native_pending",
+      "status": "superseded_by_maintainer_1244_no_competing_pr",
       "scope": "Portable presentation host and modal morph contracts, no desktop motion changes.",
       "owner": "telegram",
-      "next": "Linux Swift 6.2.3 actual LoomUI build, 18/18 targeted and 2858/2858 portable passed; fork exact. #2775 native slot implementation now landed in Loom, zero overlapping paths and Mac default mountHost preserves existing HostedControl; rebase later before PR. Await native desktop GPUI/Mac recording/tgcheck. No upstream PR or points. #1542 maintainer named #2814 a priority in new one-app direction; awaiting native reply. Native reviewer requested after audio review; latest audit then at 646d751 no merge conflicts, independent card motion changes retained. Rebase and full retest before any engine PR if consent.",
+      "next": "HISTORICAL TEST RESULTS: Linux Swift 6.2.3 actual LoomUI build, 18/18 targeted and 2858/2858 portable passed; fork exact. #2775 native slot implementation now landed in Loom, zero overlapping paths and Mac default mountHost preserves existing HostedControl; rebase later before PR. Await native desktop GPUI/Mac recording/tgcheck. No upstream PR or points. #1542 maintainer named #2814 a priority in new one-app direction; awaiting native reply. Native reviewer requested after audio review; latest audit then at 646d751 no merge conflicts, independent card motion changes retained. Rebase and full retest before any engine PR if consent. NEW 10:25 UTC: maintainer main d730444 now implements shared menu and modal APIs, https://github.com/TelegramMessenger/Loom/commit/9480df661613ae7b9a42cd308fa4fbb64feb7485. Old branch is superseded and must not be rebased or tested for publication; native check withdrawn, archived branch retained. Six substantive conflicts, prior native request withdrawn.",
       "branch": "https://github.com/TheStalin1/Loom/tree/patch-55",
       "head": "b829fe6ee24b8d5d1391084c77dcf2f3790783a9",
       "base": "66c24c562521c39d734af6000d9d8209670520e4",
       "tree": "cc0210a55f3563d0e23137a6f67de1e820cbbb01",
       "patch_sha256": "2bed6274cb33dc783946f75eeb5f7c22f3bf4050150ab1dee063700a8eb125c4",
       "native_request": "https://github.com/TelegramMessenger/telegram-macos/issues/2814#issuecomment-8014985879",
-      "native_reviewer_request": "https://github.com/TelegramMessenger/telegram-macos/issues/2814#issuecomment-8016797558"
+      "native_reviewer_request": "https://github.com/TelegramMessenger/telegram-macos/issues/2814#issuecomment-8016797558",
+      "withdrawal": "https://github.com/TelegramMessenger/telegram-macos/issues/2814#issuecomment-8029684421"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2830",
