@@ -3,6 +3,9 @@ import Foundation
 import LoomCompiler
 import LoomCore
 import LoomLayoutPlans
+#if os(Linux) || os(Windows)
+import protocol LoomUI.LoomDocumentPresentationHost
+#endif
 
 final class Card {
     static let header: CGFloat = 56
@@ -237,6 +240,26 @@ extension Screen {
     }
 }
 
+struct DesktopDocumentPresentationHost {
+    let opener: Screen
+
+    static func supports(_ document: Screen) -> Bool {
+        document.meta("presentation")?.asString == "modal" || document.meta("presentation")?.asString == "popover"
+    }
+
+    func presentModal(_ document: Screen) throws -> Bool {
+        guard Self.supports(document), !Desktop.layers.contains(where: { $0.document === document }) else { return false }
+        try Desktop.show(document, from: opener)
+        return Desktop.layers.contains { $0.document === document }
+    }
+
+    func dismissModal(_ document: Screen) -> Bool { Desktop.close(document) }
+}
+
+#if os(Linux) || os(Windows)
+extension DesktopDocumentPresentationHost: LoomDocumentPresentationHost {}
+#endif
+
 extension Desktop {
     struct Layer {
         let document: Screen
@@ -358,7 +381,7 @@ extension Desktop {
             guard let document else { return false }
             switch name {
             case "open": return open(args, from: document)
-            case "close": return close(document)
+            case "close": return DesktopDocumentPresentationHost(opener: document).dismissModal(document)
             default: return false
             }
         }
@@ -371,7 +394,11 @@ extension Desktop {
             let next = try Screen(options, state: args.count > 1 ? args[1].fields ?? [:] : [:]), needs = next.unmetNeeds
             guard needs.isEmpty else { throw Failure("\(name) needs \(needs.joined(separator: ", "))") }
             next.takeTheme(of: opener)
-            try show(next, from: opener)
+            if DesktopDocumentPresentationHost.supports(next) {
+                try DesktopDocumentPresentationHost(opener: opener).presentModal(next)
+            } else {
+                try show(next, from: opener)
+            }
         } catch {
             Log.warn("\(error)")
         }
