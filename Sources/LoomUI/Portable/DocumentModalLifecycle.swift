@@ -1,16 +1,6 @@
 import Foundation
 import LoomCore
 
-#if LOOM_PORTABLE
-public enum InteractionContentAnchor {}
-#endif
-
-extension InteractionContentAnchor {
-    static func isValid(_ rect: CGRect) -> Bool {
-        !rect.isEmpty && rect.minX.isFinite && rect.minY.isFinite && rect.width.isFinite && rect.height.isFinite
-    }
-}
-
 extension LoomDocumentModal {
     struct Presentation {
         let plan: LoomRecord
