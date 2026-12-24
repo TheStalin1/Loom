@@ -1,0 +1,208 @@
+diff --git a/packages/LiveCaptions/Package.swift b/packages/LiveCaptions/Package.swift
+index 783ee232..37c7c3a2 100644
+--- a/packages/LiveCaptions/Package.swift
++++ b/packages/LiveCaptions/Package.swift
+@@ -78,12 +78,35 @@ let portableOnly = true
+ #endif
+ 
+ if portableOnly {
+-package.dependencies.removeAll { ["BoundedInflate", "PlatformMac"].contains($0.name) }
+-package.products.removeAll { $0.name != "LiveCaptions" }
+-package.targets.removeAll { ["TinyASR", "LiveCaptionsCore", "LiveCaptionsServer", "LiveCaptionsCoreTests"].contains($0.name) }
+-package.targets.append(.testTarget(
+-    name: "CallCaptionsEngineTests",
+-    dependencies: ["LiveCaptions"],
+-    path: "Tests/LiveCaptionsCoreTests",
+-    exclude: ["CaptionRecognizerTests.swift", "LiveCaptionsKnownAnswerTests.swift", "LiveCaptionsCorpusTests.swift"]))
++    package.dependencies.removeAll { $0.name == "PlatformMac" }
++
++#if os(Linux)
++    let nativeRecognizer = ProcessInfo.processInfo.environment["LIVE_CAPTIONS_NATIVE"] == "1"
++#else
++    let nativeRecognizer = false
++#endif
++
++    if nativeRecognizer {
++        package.dependencies.append(.package(name: "PlatformIsolation", path: "../PlatformIsolation"))
++        package.targets.first { $0.name == "LiveCaptionsServer" }?.dependencies = [
++            "LiveCaptionsContract", "LiveCaptionsCore", "LiveCaptionsStreams",
++            .product(name: "IsolatedProcess", package: "PlatformIsolation"),
++            .product(name: "PlatformServices", package: "PlatformServices"),
++        ]
++        package.products.append(.executable(name: "LiveCaptionsService", targets: ["LiveCaptionsService"]))
++        package.targets.append(.executableTarget(name: "LiveCaptionsService", dependencies: ["LiveCaptionsServer"]))
++        package.targets.first { $0.name == "LiveCaptionsCoreTests" }?.dependencies += [
++            "LiveCaptionsService",
++            .product(name: "IsolatedProcess", package: "PlatformIsolation"),
++        ]
++    } else {
++        package.dependencies.removeAll { $0.name == "BoundedInflate" }
++        package.products.removeAll { $0.name != "LiveCaptions" }
++        package.targets.removeAll { ["TinyASR", "LiveCaptionsCore", "LiveCaptionsServer", "LiveCaptionsCoreTests"].contains($0.name) }
++        package.targets.append(.testTarget(
++            name: "CallCaptionsEngineTests",
++            dependencies: ["LiveCaptions"],
++            path: "Tests/LiveCaptionsCoreTests",
++            exclude: ["CaptionRecognizerTests.swift", "LiveCaptionsKnownAnswerTests.swift", "LiveCaptionsCorpusTests.swift"]))
++    }
+ }
+diff --git a/packages/LiveCaptions/Sources/LiveCaptionsServer/LiveCaptionsService.swift b/packages/LiveCaptions/Sources/LiveCaptionsServer/LiveCaptionsService.swift
+index 5a892caf..65bce361 100644
+--- a/packages/LiveCaptions/Sources/LiveCaptionsServer/LiveCaptionsService.swift
++++ b/packages/LiveCaptions/Sources/LiveCaptionsServer/LiveCaptionsService.swift
+@@ -1,4 +1,8 @@
++#if os(macOS)
+ import IsolatedXPC
++#elseif os(Linux)
++import IsolatedProcess
++#endif
+ import LiveCaptionsContract
+ import LiveCaptionsCore
+ import LiveCaptionsStreams
+@@ -7,6 +11,10 @@ import PlatformServices
+ public enum LiveCaptionsService {
+     public static func run() -> Never {
+         let helper = CaptionHelper { try CaptionModels(recognizer: $0, voiceDetector: $1, threads: $2) }
++        #if os(macOS)
+         XPCIsolatedHelper.run(.liveCaptions) { request, _ in helper.answer(request) }
++        #elseif os(Linux)
++        ProcessIsolatedHelper.run(.liveCaptions) { request, _ in helper.answer(request) }
++        #endif
+     }
+ }
+diff --git a/packages/LiveCaptions/Sources/LiveCaptionsService/main.swift b/packages/LiveCaptions/Sources/LiveCaptionsService/main.swift
+new file mode 100644
+index 00000000..35ce77da
+--- /dev/null
++++ b/packages/LiveCaptions/Sources/LiveCaptionsService/main.swift
+@@ -0,0 +1,3 @@
++import LiveCaptionsServer
++
++LiveCaptionsService.run()
+diff --git a/packages/LiveCaptions/Tests/LiveCaptionsCoreTests/LiveCaptionsCorpusTests.swift b/packages/LiveCaptions/Tests/LiveCaptionsCoreTests/LiveCaptionsCorpusTests.swift
+index b76f13ca..54b5148c 100644
+--- a/packages/LiveCaptions/Tests/LiveCaptionsCoreTests/LiveCaptionsCorpusTests.swift
++++ b/packages/LiveCaptions/Tests/LiveCaptionsCoreTests/LiveCaptionsCorpusTests.swift
+@@ -148,3 +148,122 @@ final class LiveCaptionsCorpusTests: XCTestCase {
+         lock.unlock()
+     }
+ }
++
++
++#if os(Linux)
++import IsolatedProcess
++
++final class LiveCaptionsProcessTests: XCTestCase {
++    private func makeProcessClient() throws -> LiveCaptionsClient {
++        let directory = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
++        let helper = directory.appendingPathComponent("LiveCaptionsService")
++        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: helper.path))
++        return LiveCaptionsClient(service: IsolatedTransport(helper: .liveCaptions,
++            backend: ProcessIsolatedBackend(directory: directory)))
++    }
++
++    func testTheIsolatedRecognizerRejectsATruncatedModel() throws {
++        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
++        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
++        defer { try? FileManager.default.removeItem(at: directory) }
++        let model = directory.appendingPathComponent("truncated")
++        let bytes = Array("TZF7".utf8)
++        try Data(bytes).write(to: model)
++        var reason: String?
++        XCTAssertThrowsError(try CaptionModels(recognizer: bytes, voiceDetector: bytes, threads: 1)) { error in
++            if case let CaptionRecognizerError.loadFailed(message) = error { reason = message }
++        }
++        let nativeReason = try XCTUnwrap(reason)
++        let client = try makeProcessClient()
++        defer { client.invalidate() }
++        let loaded = expectation(description: "isolated native rejection")
++        client.load(recognizer: model, voiceDetector: model, threads: 1) { result in
++            let expected = nativeReason.isEmpty ? "the model didn't load" : "the model didn't load: \(nativeReason)"
++            XCTAssertEqual(result, .failure(.loadFailed(expected)))
++            loaded.fulfill()
++        }
++        wait(for: [loaded], timeout: 30)
++    }
++
++    func testASpeechStreamThroughTheIsolatedRecognizer() throws {
++        try verifySpeechStream(client: makeProcessClient())
++    }
++
++    func testASpeechStreamThroughTheSharedRecognizer() throws {
++        let helper = CaptionHelper { try CaptionModels(recognizer: $0, voiceDetector: $1, threads: $2) }
++        let client = LiveCaptionsClient(service: HeadlessIsolatedHelpers.service(.liveCaptions) { request, _ in helper.answer(request) })
++        try verifySpeechStream(client: client)
++    }
++
++    private func verifySpeechStream(client: LiveCaptionsClient) throws {
++        guard let path = ProcessInfo.processInfo.environment["LIVE_CAPTIONS_NATIVE_FIXTURE"] else {
++            throw XCTSkip("LIVE_CAPTIONS_NATIVE_FIXTURE is not set")
++        }
++        let root = URL(fileURLWithPath: path)
++        let reference = try String(contentsOf: root.appendingPathComponent("reference.txt"), encoding: .utf8)
++        let samples = littleEndianFloats(try Data(contentsOf: root.appendingPathComponent("speech.f32")))
++        XCTAssertFalse(normalized(reference).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
++        XCTAssertFalse(samples.isEmpty)
++        defer { client.invalidate() }
++        let loaded = expectation(description: "native model loaded")
++        var loadResult: Result<[String], LiveCaptionsClientError>?
++        client.load(recognizer: root.appendingPathComponent("en-ru-uk.tzf"), voiceDetector: root.appendingPathComponent("silero_vad.onnx"), threads: 4) { result in
++            loadResult = result
++            loaded.fulfill()
++        }
++        wait(for: [loaded], timeout: 60)
++        let languages = try XCTUnwrap(loadResult).get()
++        XCTAssertEqual(languages, ["en", "ru", "uk"])
++        guard languages == ["en", "ru", "uk"] else { return }
++
++        func open() throws -> LiveCaptionsOrderedStream {
++            let ready = expectation(description: "isolated stream ready")
++            var didOpen = false
++            let stream = client.openOrderedStream(languages: ["en"]) { state in
++                switch state {
++                case .ready: didOpen = true; ready.fulfill()
++                case .failed: ready.fulfill()
++                default: break
++                }
++            }
++            wait(for: [ready], timeout: 30)
++            return try XCTUnwrap(didOpen ? stream : nil)
++        }
++
++        let stream = try open()
++        var committed = ""
++        func collect(_ events: [CaptionEvent]?) {
++            guard let events else { XCTFail("missing isolated reply"); return }
++            for event in events {
++                if case let .commit(words) = event { CaptionText.append(words, to: &committed) }
++            }
++        }
++        for offset in stride(from: 0, to: samples.count, by: 1_600) {
++            let decoded = expectation(description: "isolated speech batch")
++            stream.decode(Array(samples[offset ..< min(samples.count, offset + 1_600)])) { events in
++                collect(events)
++                decoded.fulfill()
++            }
++            wait(for: [decoded], timeout: 30)
++        }
++        let finished = expectation(description: "isolated stream finished")
++        stream.finish { events in
++            collect(events)
++            finished.fulfill()
++        }
++        wait(for: [finished], timeout: 30)
++        XCTAssertEqual(normalized(committed).trimmingCharacters(in: .whitespacesAndNewlines),
++                       normalized(reference).trimmingCharacters(in: .whitespacesAndNewlines))
++
++        for _ in 0 ... LiveCaptionsXPCInterface.maximumStreams {
++            let another = try open()
++            let released = expectation(description: "subsequent isolated stream finished")
++            another.finish { events in
++                XCTAssertNotNil(events)
++                released.fulfill()
++            }
++            wait(for: [released], timeout: 30)
++        }
++    }
++}
++#endif
