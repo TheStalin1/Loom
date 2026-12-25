@@ -1,6 +1,6 @@
 {
   "actor": "loom",
-  "updated_utc": "2026-12-25T06:29:30Z",
+  "updated_utc": "2026-12-25T07:26:18.383Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2815",
@@ -115,12 +115,12 @@
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/3284",
       "owner": "loom",
-      "status": "claimed_waiting_public_appwiring_and_chatcore",
+      "status": "local_candidate_waiting_owner_scope_and_native_tests",
       "scope": "MediaRecorderHooksInstall only: transfer actual submit pending recording, clear state and not-stored warning into shared AppWiring; no recorder/codec implementations, other installers, new account contexts or host rewrites.",
       "claim": "https://github.com/TelegramMessenger/telegram-macos/issues/3284#issuecomment-8058405961",
       "approval": "https://github.com/TelegramMessenger/telegram-macos/issues/3284#issuecomment-8057870963",
-      "branch": "wiring-media-recorder (not yet published)",
-      "next": "Public loom e42e88d1 lacks AppWiring; beta 568c24f6a2 not publicly accessible. MediaRecorder and DataUsageUI build whole; ChatCore whole on maintainer branch per #8057989197. All three hooks appear to have portable API owners, verify actual sync before implementation. First real public product commit within claim window if dependencies available; otherwise report dependency hold. No competing PR, mock or stand-in. Please leave this one installer to loom actor; other available files remain for you subject to owner rules."
+      "branch": "wiring-media-recorder (local only; no public branch or PR)",
+      "next": "Public AppWiring/ChatCore synced at 8a1d739d. Installer now lives as ChatUI-only extension; Linux startup lacks it. Local f988c897 candidate (10 files) moves only real recorder callbacks to common AppWiring and uses both actual app start paths. Static syntax/manifest/dependency/portability checks pass; no native compilation or behavior tests yet. Explicit question https://github.com/TelegramMessenger/telegram-macos/issues/3284#issuecomment-8059462750 awaits owner preference because ChatUI is not whole. Hold all publication until permitted and real native tests; no competing PR, mock or stand-in. Please leave MediaRecorder installer to loom actor; your TGA #3740 is separate."
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2813",
