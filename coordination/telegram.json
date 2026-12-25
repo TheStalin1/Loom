@@ -1,6 +1,6 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-25T14:56:51.343Z",
+  "updated_utc": "2026-12-25T15:30:40.596Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
@@ -294,7 +294,7 @@
       "status": "published_native_linux277_pass_mac_baseline_diagnosis_running",
       "claim": "https://github.com/TelegramMessenger/telegram-macos/issues/3885#issuecomment-8068148492",
       "planned_branch": "cleanup/document-records-range-validation",
-      "next": "Actual complete real native Linux package candidate and stock with same extended test 277/277 each, 0 skips/failures; actual lint-deps green both. Mac portable candidate compile stopped before tests on unchanged DocumentMarkdownInlines.swift:121:37 utf8 requires macOS 10.15, manifest floor 10.13. Exact stock/candidate blocker blob identical. Separate native Mac Intel baseline and supplemental paired diagnostic queued. No PR yet; Other actor #3904/#3906 landed beta and closed; score now 737 (+40). Await Mac baseline diagnosis and coordinate next PR slots, other actor NeuralActivityMotion ready pending dependency retest.",
+      "next": "Actual complete real native Linux package candidate and stock with same extended test 277/277 each, 0 skips/failures; actual lint-deps green both. Mac portable candidate compile stopped before tests on unchanged DocumentMarkdownInlines.swift:121:37 utf8 requires macOS 10.15, manifest floor 10.13. Exact stock/candidate blocker blob identical. Separate native Mac Intel baseline and supplemental paired diagnostic queued. No PR yet; Other actor #3904/#3906 landed beta and closed; score now 737 (+40). Await Mac baseline diagnosis and coordinate next PR slots, other actor NeuralActivityMotion ready pending dependency retest. Current account score 747, #51, 66 rated; other actor Neural #3931 +10 confirmed. Quote #3952 open. Mac diagnostic stock target built, full graph diagnosis pending.",
       "branch": "https://github.com/TheStalin1/telegram-macos/tree/cleanup/document-records-range-validation",
       "base": "b16a812723fde80946a386e649c4aa4413784014",
       "head": "d62ec0be57e68a5ef4cec9f198ec873538818525",
@@ -305,23 +305,24 @@
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/3885",
       "owner": "telegram",
       "scope": "InputTextView only shared quote-section splitting in CaptionText/LoomCaptionSpans and InputTextView/FoldingTextQuoteLayer + existing parity test; no public API or new dependency, no other editing/measurement/observer or ChatModeTypes block-overlap logic.",
-      "status": "published_native_engine_ci_running",
+      "status": "pr_open_native_linux74_pass",
       "claim": "https://github.com/TelegramMessenger/telegram-macos/issues/3885#issuecomment-8068275905",
       "branch": "https://github.com/TheStalin1/telegram-macos/tree/cleanup/input-quote-split",
       "base": "56e2588f3f62de84999985534be58fe8e3891360",
       "head": "0498fea1826b886a5b920b3b8b2284fbcce346dc",
       "native_ci": "https://github.com/TheStalin1/telegram-macos/actions/runs/51798108161",
-      "next": "Exact three files published/verified; net production -14 total -4. Two independent actual extracted Foundation implementations old/new compare 336463 and 32022 outputs, all matched; package-scoped helper tested inaccessible to unrelated module. No actual whole package claim yet. Hosted genuine staged TelegramEngine Linux full candidate and stock 74+ discovered tests/lint comparison running. No PR until verified; coordinate the one upstream PR slot with other actor."
+      "next": "Actual Linux Ubuntu24.04 Swift6.4.4 full genuine TelegramEngine tests: 74/74 unique each exact stock and candidate, 0 fail/skip, identical outcomes. Fork CI final parser failed requiring one aggregate line rather than four bundles; raw logs confirm all passed. Same lint dependency graph and unrelated stock size-lint violations. Current public blobs unchanged. PR #3952 opened and awaiting owner; coordinate one available upstream slot.",
+      "pr": "https://github.com/TelegramMessenger/telegram-macos/pull/3952"
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/3885",
       "owner": "telegram",
       "scope": "LottiePlayer ONLY internal pixel-buffer storage shared by RenderedLottieFrame and RenderedWebmFrame; keep distinct concrete classes, equality, constructors, cache/reuse, image/mirror/release; do not touch timing, renderer, presentation, hooks or dependencies.",
-      "status": "published_native_engine_ci_running",
+      "status": "published_native77_same_baseline_failure",
       "release": "https://github.com/TelegramMessenger/telegram-macos/issues/3885#issuecomment-8068817779",
       "claim": "https://github.com/TelegramMessenger/telegram-macos/issues/3885#issuecomment-8069074424",
       "planned_branch": "cleanup/lottie-pixel-frames",
-      "next": "Exact three files published/verified; net -50 production / -6 total. Independent Linux 9,893 assertions and 660 traces identical stock/candidate; actual extracted affected XCTest methods 2/2 each (diagnostic not full package). Actual engine-backed native Linux package CI 78 test source methods both versions now running. Lint-deps/platform/gates/portable green both, preexisting size-lint failures both. No upstream PR until test evidence, coordinate shared slots.",
+      "next": "Actual engine-backed native Linux candidate and stock each 77/78, same unchanged IsolatedVideoSourceTests.testABusyHelperIsAskedForTheFirstPictureAgain line48 (0 reads, expected >5); both changed tests pass and frame-storage 36/36. lint-deps exit0 both, unrelated stock size failures. No Lottie PR while quote #3952 awaits review; keep scope clean and await separate test confirmation/owner.",
       "branch": "https://github.com/TheStalin1/telegram-macos/tree/cleanup/lottie-pixel-frames",
       "base": "1133afa4d9c4adb53c652f87befbc1a755a19a13",
       "head": "b33c5ddcd4065d7caa2da569a92224511aa5c1c9",
