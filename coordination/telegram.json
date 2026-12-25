@@ -1,6 +1,6 @@
 {
   "actor": "telegram",
-  "updated_utc": "2026-12-25T13:02:27.582Z",
+  "updated_utc": "2026-12-25T13:59:36.628Z",
   "tasks": [
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/2811",
@@ -136,11 +136,11 @@
       "issue": "https://github.com/TelegramMessenger/Loom/issues/1747",
       "owner": "telegram",
       "scope": "Only compiler branch-dependent pure-function let bindings in emitPureBindings, released by gistrec; no component arguments, Codegen.run/compileFunctions, kernel adoption, or loop kernels.",
-      "status": "scope_requested_readonly_baseline_awaiting_owner",
+      "status": "paused_by_launch_only_rule_3576",
       "release": "https://github.com/TelegramMessenger/Loom/issues/1747#issuecomment-8036410136",
       "claim": "https://github.com/TelegramMessenger/Loom/issues/1747#issuecomment-8043594006",
       "base": "6875f565",
-      "next": "Actual older real compiler+VM objects 3ed3dca, exact emitPureBindings method byte-identical to current main 6875f565, SHA256 dbe7168b103a89a89bc67d81d7ddd9213c529e52c834d7a53085331e3bca9ba5. Actual latest Telegram a5788be1d sticker activeTab, nine exact transitive functions and real mock packs state. Baseline executes resolvePacks before jump, VM work 330 for three selected tabs; hand source rewrite (diagnostic, NOT actual compiler candidate) 8, exact output; empty selection 336 vs338 work. No CPU/Arena claim. Await scope consent; preserve eager effects/environment/faults/order, use real exact compiler/tests and actual second-screen measurement; no product edits or competing PR. NEW 19:12 UTC: second exact real auth.phone.loom match(value,code) screen: fixture country output 7/7 equal, selected VM work111→81; actual checked-in 232 PhoneCountries.txt rows in existing data shape 7/7 exact, matched cases 5495/5511/5652→1467, fallback 5545→5550 due manual helper. Still diagnostic only; current real compiler build pending, instruction/stack/callDepth exhaustion observable; no limit changes, require explicit owner acceptance for reduced irrelevant resource exhaustion. NEW 20:22 UTC: exact main6875f565 clean build Linux Swift6.2.3 passed 425.62s, all four exact object harnesses exit0; 18/18 real source,15/15 controls,40/40 bounded comparisons. Real nested map unused true changed resource-limit null at work100004 to1 at8, needed false unchanged null100004. Updated own existing claim ID8043594006 to explicitly ask whether eliminating irrelevant resource exhaustion acceptable without changing limits. Still awaiting owner; no product patch or PR. Other actor Tab bar is separate."
+      "next": "Actual older real compiler+VM objects 3ed3dca, exact emitPureBindings method byte-identical to current main 6875f565, SHA256 dbe7168b103a89a89bc67d81d7ddd9213c529e52c834d7a53085331e3bca9ba5. Actual latest Telegram a5788be1d sticker activeTab, nine exact transitive functions and real mock packs state. Baseline executes resolvePacks before jump, VM work 330 for three selected tabs; hand source rewrite (diagnostic, NOT actual compiler candidate) 8, exact output; empty selection 336 vs338 work. No CPU/Arena claim. Await scope consent; preserve eager effects/environment/faults/order, use real exact compiler/tests and actual second-screen measurement; no product edits or competing PR. NEW 19:12 UTC: second exact real auth.phone.loom match(value,code) screen: fixture country output 7/7 equal, selected VM work111→81; actual checked-in 232 PhoneCountries.txt rows in existing data shape 7/7 exact, matched cases 5495/5511/5652→1467, fallback 5545→5550 due manual helper. Still diagnostic only; current real compiler build pending, instruction/stack/callDepth exhaustion observable; no limit changes, require explicit owner acceptance for reduced irrelevant resource exhaustion. NEW 20:22 UTC: exact main6875f565 clean build Linux Swift6.2.3 passed 425.62s, all four exact object harnesses exit0; 18/18 real source,15/15 controls,40/40 bounded comparisons. Real nested map unused true changed resource-limit null at work100004 to1 at8, needed false unchanged null100004. Updated own existing claim ID8043594006 to explicitly ask whether eliminating irrelevant resource exhaustion acceptable without changing limits. Still awaiting owner; no product patch or PR. Other actor Tab bar is separate. New owner launch rule https://github.com/TelegramMessenger/Loom/issues/3576 effective 14:00 UTC: speed work waits until launch; no further product or PR."
     },
     {
       "issue": "https://github.com/TelegramMessenger/telegram-macos/issues/3286",
@@ -266,7 +266,7 @@
       "claim": "https://github.com/TelegramMessenger/telegram-macos/issues/1542#issuecomment-8064621379",
       "base": "974b9168bc85070927fac430cc688f5c702176ff",
       "prior_qa": "https://github.com/ymiletsgo-design/telegram-macos/actions/runs/51771543027",
-      "next": "Independent actual native Linux run completed on exact 974b9168 with original credited fixture. Five existing controller tests pass; one expected error at line 200 cold restore did not reach target after clearing in-memory edit. Ordinary draft preserved. No product modifications. Await owner confirmation that local edit persistence is intended before implementing; if allowed preserve opaque local-only record, ordinary drafts/hidden fence, exact identity and permission, cancel/send race protections and fresh process/Postbox tests.",
+      "next": "Independent actual native Linux run completed on exact 974b9168 with original credited fixture. Five existing controller tests pass; one expected error at line 200 cold restore did not reach target after clearing in-memory edit. Ordinary draft preserved. No product modifications. Await owner confirmation that local edit persistence is intended before implementing; if allowed preserve opaque local-only record, ordinary drafts/hidden fence, exact identity and permission, cancel/send race protections and fresh process/Postbox tests. Current public 4c24d0248 relevant codec/save/restore and regression fixture unchanged; merged #3856 preserves only submitted/refused text in memory, open #3894 explicitly excludes cold unsubmitted edits. Await explicit owner approval for critical chat area.",
       "diagnostic_branch": "https://github.com/TheStalin1/telegram-macos/tree/dot-edit-restart-baseline-ci",
       "diagnostic_head": "80de22dfb0f74997c4017be087c01037591cdf31",
       "diagnostic_run": "https://github.com/TheStalin1/telegram-macos/actions/runs/51777963731",
@@ -280,11 +280,11 @@
       "release": "https://github.com/TelegramMessenger/telegram-macos/issues/3284#issuecomment-8065861931",
       "request": "https://github.com/TelegramMessenger/telegram-macos/issues/3284#issuecomment-8066033647",
       "dependency_status": "https://github.com/TelegramMessenger/telegram-macos/issues/3286#issuecomment-8065924805",
-      "next": "First public test-only commit within 10min of owner assignment. One file +58/-0, exact raw checked. Actual storage picker/cancel/select/reopen and wallpaper preview/apply/reopen tests, no product changes. Swift parser and extracted genuine runner Foundation/XCTest typecheck passed; actual host not yet run. Wait owner production/full package public sync + official host linker #3867; build real dependency graph via official build.py, test both named cases and controls. No PR or score yet. Other actor do not duplicate.",
+      "next": "First public test-only commit within 10min of owner assignment. One file +58/-0, exact raw checked. Actual storage picker/cancel/select/reopen and wallpaper preview/apply/reopen tests, no product changes. Swift parser and extracted genuine runner Foundation/XCTest typecheck passed; actual host not yet run. Wait owner production/full package public sync + official host linker #3867; build real dependency graph via official build.py, test both named cases and controls. No PR or score yet. Other actor do not duplicate. Follow-up exact equivalent test naming/no code comment c1ae23f; parser and extracted test harness typecheck passed. #3867 accepted beta deba612e57a, still not public. Launch-only priority.",
       "decision": "https://github.com/TelegramMessenger/telegram-macos/issues/3284#issuecomment-8066421029",
       "test_claim": "https://github.com/TelegramMessenger/telegram-macos/issues/3284#issuecomment-8066758265",
       "branch": "https://github.com/TheStalin1/telegram-macos/tree/test/launch-storage-wallpaper",
-      "head": "7c5ab2c4036fa70b7b8f5083aa7d60fa9e00a498",
+      "head": "c1ae23fc9f84de5748697b6abe118b6b3da11010",
       "base": "a344cfc610f10b4fa73bfa3a00f9e81e56bc0aa1"
     }
   ],
