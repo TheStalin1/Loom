@@ -426,19 +426,19 @@ final class SplitTests: XCTestCase {
         try fixture.send(.leftMouseUp, x: 205)
     }
 
-    func testLeadingFolderDragMatchesTheReleaseDividerThreshold() throws {
-        let fixture = try DragFixture(fixedLeadingWidth: 90, folderCollapsedWidth: 90, folderSide: .leading)
-        XCTAssertEqual(fixture.handle.midX, 390)
-        try fixture.begin()
-
-        for (position, state): (CGFloat, LoomSplitState) in [
-            (150, .dual), (101, .dual), (100, .minimisize), (99, .minimisize),
-            (100, .dual), (100, .minimisize), (150, .dual)
-        ] {
-            try fixture.send(.leftMouseDragged, x: position)
-            XCTAssertEqual(fixture.split.state, state, "Unexpected state at split x=\(position)")
+    func testTheListFoldsAndComesBackAtAHundredPointsOfItsOwnWidth() throws {
+        for folders: CGFloat in [90, 0] {
+            let fixture = try DragFixture(fixedLeadingWidth: folders, folderCollapsedWidth: folders, folderSide: .leading)
+            XCTAssertEqual(fixture.handle.midX, folders + 300)
+            try fixture.begin()
+            for (width, state): (CGFloat, LoomSplitState) in [
+                (150, .dual), (101, .dual), (100, .minimisize), (99, .minimisize), (100, .dual), (100, .minimisize), (150, .dual)
+            ] {
+                try fixture.send(.leftMouseDragged, x: folders + width)
+                XCTAssertEqual(fixture.split.state, state, "Unexpected state at width \(width) beside \(folders)")
+            }
+            try fixture.send(.leftMouseUp, x: folders + 150)
         }
-        try fixture.send(.leftMouseUp, x: 150)
     }
 
     func testNormalResizeKeepsMinimumAndMaximumLimits() throws {

@@ -56,20 +56,17 @@ struct LoomSplitCollapse {
         case restore
     }
 
-    let threshold: CGFloat
-    private let restoresAtThreshold: Bool
-    private let accessoryWidth: CGFloat
+    private let edge: CGFloat
+    private let restoresAtEdge: Bool
 
     init(threshold: CGFloat, side: LoomSplitSidebarSide, rightToLeft: Bool, accessorySide: LoomSplitSidebarSide?, expandedAccessoryWidth: CGFloat, collapsedAccessoryWidth: CGFloat) {
-        self.threshold = threshold
-        restoresAtThreshold = side == .leading && !rightToLeft
+        edge = threshold + max(expandedAccessoryWidth, collapsedAccessoryWidth)
+        restoresAtEdge = side == .leading && !rightToLeft
             && (accessorySide == nil || (accessorySide == .leading && expandedAccessoryWidth == collapsedAccessoryWidth))
-        accessoryWidth = restoresAtThreshold ? 0 : max(expandedAccessoryWidth, collapsedAccessoryWidth)
     }
 
     func change(at x: CGFloat, state: LoomSplitState) -> Change? {
-        let transition = x - accessoryWidth
-        guard state == .minimisize else { return transition <= threshold ? .minimize : nil }
-        return transition > threshold || (restoresAtThreshold && transition == threshold) ? .restore : nil
+        guard state == .minimisize else { return x <= edge ? .minimize : nil }
+        return x > edge || (restoresAtEdge && x == edge) ? .restore : nil
     }
 }

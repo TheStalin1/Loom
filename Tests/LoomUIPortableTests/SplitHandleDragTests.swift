@@ -29,7 +29,9 @@ final class SplitHandleDragTests: XCTestCase {
         XCTAssertEqual(change(200, .dual), .minimize)
         XCTAssertEqual(change(200, .minimisize), .restore)
         XCTAssertNil(change(199, .minimisize))
-        XCTAssertEqual(change(200, .minimisize, accessory: .leading, expanded: 70, collapsed: 70), .restore)
+        XCTAssertEqual(change(270, .dual, accessory: .leading, expanded: 70, collapsed: 70), .minimize)
+        XCTAssertNil(change(269, .minimisize, accessory: .leading, expanded: 70, collapsed: 70))
+        XCTAssertEqual(change(270, .minimisize, accessory: .leading, expanded: 70, collapsed: 70), .restore)
     }
 
     func testOtherSidesRestoreOnlyBeyondTheThresholdAndSkipTheAccessory() {
