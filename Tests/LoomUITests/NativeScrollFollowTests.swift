@@ -6,15 +6,6 @@ import LoomCoreAnimation
 @testable import LoomUI
 
 final class NativeScrollFollowTests: VisibleWindowTestCase {
-    private final class SwitchControl: LoomNativeControl {
-        let view: NSView = {
-            let v = NSView()
-            v.wantsLayer = true
-            return v
-        }()
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-    }
-
     private struct Scene {
         let view: LoomView
         let window: NSWindow
@@ -61,7 +52,7 @@ final class NativeScrollFollowTests: VisibleWindowTestCase {
         let doc = try Document(data: LoomCompiler.compile(source, trust: .app).encoded())
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.nativeControls = [.toggle]
-        context.makeNativeControl = { e, _ in e.kind == .toggle ? SwitchControl() : nil }
+        context.makeNativeControl = { e, _ in e.kind == .toggle ? EmptyControl(layerBacked: true) : nil }
         let rect = NSRect(x: 0, y: 0, width: 300, height: 400)
         let window = makeWindow(frame: rect)
         let view = LoomView(document: doc, context: context, frame: rect)

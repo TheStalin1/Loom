@@ -4,12 +4,6 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class MotionNative: LoomNativeControl {
-    let view = NSView()
-    var followsAncestorMotion: Bool { true }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 private struct ReferenceFlight {
     let transform: CATransform3D
     let center: CGPoint
@@ -173,7 +167,7 @@ func wFlightFrames(from, to, dismissing, src, card) = map(range(121), i => wCard
 
     private func makeView(_ source: String, native: Bool = false) throws -> LoomView {
         let view = try loomView(source, width: 400, height: 400, trust: .app)
-        if native { view.media = { _, _ in MotionNative() } }
+        if native { view.media = { _, _ in EmptyControl(followsMotion: true) } }
         return shown(view)
     }
 

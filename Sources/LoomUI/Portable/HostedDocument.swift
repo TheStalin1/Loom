@@ -119,3 +119,28 @@ struct LoomHostedDocument<Host: LoomHitWalkHost> {
         return e.style.onTap != nil
     }
 }
+
+extension LoomLayerHost {
+    public func startSources() { runtime.activateSources() }
+    public func publish(_ name: String, _ value: Value) { runtime.publish(name, value) }
+    public func set(_ name: String, _ value: Value) { runtime.set(name, value) }
+    public func value(of name: String) -> Value? { runtime.value(of: name) }
+
+    @discardableResult
+    public func handle(_ name: String, _ arguments: [Value] = []) -> Bool { runtime.handle(name, arguments) }
+
+    func measure(_ proposal: CGSize? = nil) -> CGSize {
+        let size = proposal ?? CGSize(width: fittingWidth ?? .infinity, height: .infinity)
+        return LoomHostedDocumentCycle.fitted(layoutEngine.size(runtime.root, size))
+    }
+}
+
+extension LoomDocumentLayer {
+    func replaceHost(_ previous: LoomLayerHost?) {
+        guard host !== previous else { return }
+        previous?.layer.removeFromSuperlayer()
+        guard let host else { return }
+        host.scale = contentsScale
+        addSublayer(host.layer)
+    }
+}

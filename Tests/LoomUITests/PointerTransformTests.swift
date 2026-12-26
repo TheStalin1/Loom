@@ -587,12 +587,7 @@ final class PointerTransformTests: XCTestCase {
 
     @MainActor func testNativeViewFollowsAncestorPointerTransform() throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
-        final class Probe: LoomNativeControl {
-            let view = NSView()
-            var followsAncestorTransforms: Bool { true }
-            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-        }
-        let probe = Probe()
+        let probe = EmptyControl(followsTransforms: true)
         let source = """
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
@@ -634,12 +629,7 @@ final class PointerTransformTests: XCTestCase {
     }
 
     @MainActor func testRoundedClipOfATransformFollowingNativeUsesTheUnposedAncestor() throws {
-        final class Probe: LoomNativeControl {
-            let view = NSView()
-            var followsAncestorTransforms: Bool { true }
-            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-        }
-        let probe = Probe()
+        let probe = EmptyControl(followsTransforms: true)
         let source = """
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {

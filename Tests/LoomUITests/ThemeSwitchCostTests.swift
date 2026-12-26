@@ -153,15 +153,10 @@ final class ThemeSwitchCostTests: LoomUITestCase {
     }
 
     func testNativeControlsAreUpdatedNotRecreated() throws {
-        final class FakeControl: LoomNativeControl {
-            let view = NSView()
-            var themes: [Bool] = []
-            func update(_ element: Element, theme: LoomTheme, animated: Bool) { themes.append(theme.isDark) }
-        }
-        var made: [FakeControl] = []
+        var made: [ThemeRecordingControl] = []
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.nativeControls = [.toggle]
-        context.makeNativeControl = { _, _ in let f = FakeControl(); made.append(f); return f }
+        context.makeNativeControl = { _, _ in let f = ThemeRecordingControl(); made.append(f); return f }
         let doc = try Document(data: LoomCompiler.compile("state on = true\nVStack { Toggle(isOn: $on) }").encoded())
         let view = LoomView(document: doc, context: context, frame: NSRect(x: 0, y: 0, width: 300, height: 100))
         shown(view)

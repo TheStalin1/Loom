@@ -157,24 +157,25 @@ public enum LoomSeekBar {
         return max(0, min(1, Double(fraction)))
     }
 
+    fileprivate static func controlFraction(_ x: CGFloat, width: CGFloat) -> Double {
+        width > 0 ? Double(max(0, min(1, x / width))) : 0
+    }
+
     public static func scrubValue(_ e: Element, atX x: CGFloat, width: CGFloat, trackFraction: Double) -> Double {
-        let fraction: Double
-        if usesControlWidth(e) {
-            fraction = width > 0 ? Double(max(0, min(1, x / width))) : 0
-        } else {
-            fraction = trackFraction
-        }
-        return value(for: e.style, fraction: fraction)
+        value(for: e.style, fraction: usesControlWidth(e) ? controlFraction(x, width: width) : trackFraction)
     }
 
     public static func dragStep(for e: Element, fraction: Double, preview: Double) -> DragStep {
-        guard !e.style.disabled else { return .none }
+        dragStep(for: e, fraction: fraction) { _ in preview }.step
+    }
+
+    fileprivate static func dragStep(for e: Element, fraction: Double, preview: (Bool) -> Double) -> (step: DragStep, hover: Double?) {
+        guard !e.style.disabled else { return (.none, nil) }
         let target = value(for: e.style, fraction: fraction)
-        if takes(e) {
-            return isLive(e) ? .seekLive(target) : .seekPreview(fraction: fraction, value: preview)
-        }
-        if hasKnob(e) { return .knob(target) }
-        return .step(target)
+        guard takes(e) else { return (hasKnob(e) ? .knob(target) : .step(target), nil) }
+        let options = LoomLinearOptions(e.style.linear)
+        let shown = preview(options.scrubUsesControlWidth)
+        return (options.live ? .seekLive(target) : .seekPreview(fraction: fraction, value: shown), shown)
     }
 
     public static func releaseStep(for e: Element) -> ReleaseStep {
@@ -255,6 +256,14 @@ public struct LoomScrubState {
         hover = Hover(element: element, value: value)
         events.append(HoverEvent(element: element, action: action, value: value))
         return events
+    }
+
+    public mutating func drag(_ element: Element, atX x: CGFloat, width: CGFloat, fraction: Double, tracksHover: Bool = true) -> (step: LoomSeekBar.DragStep, hover: HoverEvent?) {
+        let drag = LoomSeekBar.dragStep(for: element, fraction: fraction) { usesWidth in
+            LoomSeekBar.value(for: element.style, fraction: usesWidth ? LoomSeekBar.controlFraction(x, width: width) : fraction)
+        }
+        guard tracksHover, let value = drag.hover else { return (drag.step, nil) }
+        return (drag.step, updateHoverValue(on: element, to: value))
     }
 
     public mutating func updateHoverValue(on element: Element, to value: Double) -> HoverEvent? {

@@ -384,7 +384,23 @@ func layerBackedView() -> NSView {
 
 class EmptyControl: LoomNativeControl {
     let view = NSView()
+    let followsAncestorOpacity: Bool
+    let followsAncestorMotion: Bool
+    let followsAncestorTransforms: Bool
+
+    init(layerBacked: Bool = false, followsOpacity: Bool = false, followsMotion: Bool = false, followsTransforms: Bool = false) {
+        followsAncestorOpacity = followsOpacity
+        followsAncestorMotion = followsMotion
+        followsAncestorTransforms = followsTransforms
+        if layerBacked { view.wantsLayer = true }
+    }
+
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+}
+
+final class ThemeRecordingControl: EmptyControl {
+    var themes: [Bool] = []
+    override func update(_ element: Element, theme: LoomTheme, animated: Bool) { themes.append(theme.isDark) }
 }
 
 class HostTextTestCase: XCTestCase {

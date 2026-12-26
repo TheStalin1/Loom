@@ -4238,16 +4238,7 @@ extension LoomLayerHost {
 }
 
 open class LoomDocumentLayer: CALayer {
-    public var host: LoomLayerHost? {
-        didSet {
-            if host === oldValue { return }
-            oldValue?.layer.removeFromSuperlayer()
-            if let host {
-                host.scale = contentsScale
-                addSublayer(host.layer)
-            }
-        }
-    }
+    public var host: LoomLayerHost? { didSet { replaceHost(oldValue) } }
 
     open override var contentsScale: CGFloat {
         didSet { host?.scale = contentsScale }

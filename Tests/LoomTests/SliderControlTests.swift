@@ -143,6 +143,22 @@ final class SliderControlTests: XCTestCase {
         XCTAssertEqual(LoomSeekBar.trackFraction(s[5], at: CGPoint(x: 12, y: 20), in: CGSize(width: 20, height: 80)), 50.0 / 60.0, accuracy: 1e-12)
     }
 
+    func testSeekDragTracksControlWidthSeparatelyFromTheValue() throws {
+        for live in [false, true] {
+            let runtime = try compile("""
+            Slider(0, min: 0, max: 100, lineWidth: 3).linear(["live": \(live), "scrubUsesControlWidth": true]).onScrub { emit("scrub", phase, value) }
+            """)
+            let slider = try XCTUnwrap(runtime.root)
+            var state = LoomScrubState()
+            _ = state.moveHover(to: slider, value: 0)
+            XCTAssertNil(state.drag(slider, atX: 25, width: 100, fraction: 0.2, tracksHover: false).hover)
+            let drag = state.drag(slider, atX: 25, width: 100, fraction: 0.2)
+            XCTAssertEqual(drag.hover?.value, 25)
+            XCTAssertEqual(drag.step, live ? .seekLive(20) : .seekPreview(fraction: 0.2, value: 25))
+            XCTAssertNil(state.drag(slider, atX: 25, width: 100, fraction: 0.2).hover)
+        }
+    }
+
     func testScrubStateHandlesHoverDisableBusyDetachAndCancel() throws {
         let runtime = try compile("""
         state offA = false

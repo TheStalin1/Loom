@@ -4,13 +4,6 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class ScaledNative: LoomNativeControl {
-    let view = NSView()
-    var followsAncestorMotion: Bool { true }
-
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class NativeScaleFollowTests: LoomUITestCase {
     static let behaviour = [
         "a hosted native of a view with nativesFollowAncestorScale is placed at its unscaled frame and scaled about the same point as the ancestor that scales, with no animation involved",
@@ -25,7 +18,7 @@ final class NativeScaleFollowTests: LoomUITestCase {
         view.hostedViewsFollowScroll = scrolls
         view.mediaFollowsScroll = scrolls
         view.nativesFollowAncestorScale = follows
-        view.media = { _, _ in ScaledNative() }
+        view.media = { _, _ in EmptyControl(followsMotion: true) }
         keepWindow(view, frame: NSRect(x: 0, y: 0, width: 300, height: 400))
         view.updateNow()
         CATransaction.flush()

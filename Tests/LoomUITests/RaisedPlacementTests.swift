@@ -4,12 +4,6 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class PlainMedia: LoomNativeControl {
-    let view = NSView()
-    init() { view.wantsLayer = true }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class RaisedPlacementTests: XCTestCase {
     @MainActor func testUnmovedRaisedLayersOpenNoTransaction() throws {
         let view = try loomView("""
@@ -23,7 +17,7 @@ final class RaisedPlacementTests: XCTestCase {
             }
         }
         """, width: 200, height: 200, trust: .app)
-        view.media = { _, _ in PlainMedia() }
+        view.media = { _, _ in EmptyControl(layerBacked: true) }
         let window = makeWindow(view, deferred: true)
         defer { window.close() }
         view.updateNow()

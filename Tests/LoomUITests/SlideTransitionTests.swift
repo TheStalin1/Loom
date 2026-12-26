@@ -4,11 +4,6 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class SlideMedia: LoomNativeControl {
-    let view: NSView = layerBackedView()
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class SlideTransitionTests: LoomUITestCase {
     static let behaviors = [
         "1. slideRight enters a hosted view from its own width on the right, additively, with no fade",
@@ -20,7 +15,7 @@ final class SlideTransitionTests: LoomUITestCase {
         "7. A page and its dim in an aboveNatives subtree draw over the other hosted views, and the page keeps its view while it slides out",
     ]
 
-    private var made: [String: SlideMedia] = [:]
+    private var made: [String: EmptyControl] = [:]
 
     private func view(_ transition: String, drawn: Bool = false) throws -> LoomView {
         let body = drawn
@@ -35,7 +30,7 @@ final class SlideTransitionTests: LoomUITestCase {
         }.frame(width: 300, height: 300)
         """, width: 300, height: 300)
         view.media = { [unowned self] e, _ in
-            let m = SlideMedia()
+            let m = EmptyControl(layerBacked: true)
             self.made[e.style.image] = m
             return m
         }
@@ -153,7 +148,7 @@ final class SlideTransitionTests: LoomUITestCase {
         }.frame(width: 300, height: 300)
         """, width: 300, height: 300)
         view.media = { [unowned self] e, _ in
-            let m = SlideMedia()
+            let m = EmptyControl(layerBacked: true)
             self.made[e.style.image] = m
             return m
         }

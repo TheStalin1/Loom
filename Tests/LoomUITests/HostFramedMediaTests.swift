@@ -12,12 +12,6 @@ private final class HostFramed: LoomHostFramedControl {
     func slotChanged(_ frame: CGRect) { slots.append(frame) }
 }
 
-private final class Plain: LoomNativeControl {
-    let view = NSView()
-    init() { view.wantsLayer = true }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class HostFramedMediaTests: LoomUITestCase {
     static let behaviors = [
         "1. A LoomHostFramedControl keeps the frame its host gives it: no layout pass, move, structural animation or theme change writes it",
@@ -43,7 +37,7 @@ final class HostFramedMediaTests: LoomUITestCase {
 
     func testTheHostOwnsTheFrameAndGetsTheSlot() throws {
         let framed = HostFramed()
-        let plain = Plain()
+        let plain = EmptyControl(layerBacked: true)
         let view = try hostedView(Self.source, media: { e, _ in e.style.image == "framed" ? framed as LoomNativeControl : plain })
         XCTAssertTrue(framed.view.superview === view, Self.behaviors[4])
         XCTAssertEqual(framed.slots, [NSRect(x: 0, y: 0, width: 50, height: 40)], Self.behaviors[1])
@@ -79,7 +73,7 @@ final class HostFramedMediaTests: LoomUITestCase {
     func testARecreatedControlGetsItsSlotAgain() throws {
         var made: [HostFramed] = []
         let view = try hostedView(Self.source, media: { e, _ in
-            guard e.style.image == "framed" else { return Plain() }
+            guard e.style.image == "framed" else { return EmptyControl(layerBacked: true) }
             let m = HostFramed()
             made.append(m)
             return m

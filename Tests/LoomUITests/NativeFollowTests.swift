@@ -4,32 +4,12 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class FollowedNative: LoomNativeControl {
-    let view = NSView()
-    let followsAncestorOpacity: Bool
-    let followsAncestorMotion: Bool
-
-    init(followsOpacity: Bool = true, followsMotion: Bool = true) {
-        followsAncestorOpacity = followsOpacity
-        followsAncestorMotion = followsMotion
-    }
-
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
-private final class OwnTrackedNative: LoomNativeControl {
-    let view = NSView()
-    var followsAncestorMotion: Bool { true }
-    var followsAncestorOpacity: Bool { true }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class NativeFollowTests: LoomUITestCase {
     private func makeView(_ source: String, scrolls: Bool = true, followsOpacity: Bool = true, followsMotion: Bool = true) throws -> LoomView {
         let view = try loomView(source, width: 300, height: 400, encoded: true)
         view.hostedViewsFollowScroll = scrolls
         view.mediaFollowsScroll = scrolls
-        view.media = { _, _ in FollowedNative(followsOpacity: followsOpacity, followsMotion: followsMotion) }
+        view.media = { _, _ in EmptyControl(followsOpacity: followsOpacity, followsMotion: followsMotion) }
         keepWindow(view, frame: NSRect(x: 0, y: 0, width: 300, height: 400))
         view.updateNow()
         CATransaction.flush()
@@ -446,7 +426,7 @@ final class NativeFollowTests: LoomUITestCase {
         }.fillWidth()
         """#
         let view = try loomView(source, width: 300, height: 400, encoded: true)
-        view.media = { _, _ in OwnTrackedNative() }
+        view.media = { _, _ in EmptyControl(followsOpacity: true, followsMotion: true) }
         view.structuralAnimation = 0.2
         let window = makeWindow(view, frame: NSRect(x: 0, y: 0, width: 300, height: 400))
         defer { window.close() }

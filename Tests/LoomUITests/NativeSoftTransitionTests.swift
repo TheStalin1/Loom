@@ -4,11 +4,6 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class SoftMedia: LoomNativeControl {
-    let view: NSView = layerBackedView()
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class NativeSoftTransitionTests: LoomUITestCase {
     static let behaviors = [
         "1. nativeSoftGrow@1.15/0.3 grows a hosted view from 1.15 on the TGUIKit soft spring (mass 3, stiffness 1000, damping 500, 0.5 s stretched to 0.3 s) with a 0.2 s fade-in",
@@ -19,7 +14,7 @@ final class NativeSoftTransitionTests: LoomUITestCase {
         "6. softGrow and softShrink on a hosted view keep their old behaviour: no appear animation and a plain fade out",
     ]
 
-    private var made: [String: SoftMedia] = [:]
+    private var made: [String: EmptyControl] = [:]
 
     private func view(_ transition: String) throws -> LoomView {
         let view = try loomView("""
@@ -31,7 +26,7 @@ final class NativeSoftTransitionTests: LoomUITestCase {
         }.frame(width: 300, height: 300)
         """, width: 300, height: 300)
         view.media = { [unowned self] e, _ in
-            let m = SoftMedia()
+            let m = EmptyControl(layerBacked: true)
             self.made[e.style.image] = m
             return m
         }

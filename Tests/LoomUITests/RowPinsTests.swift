@@ -6,12 +6,6 @@ import LoomCoreAnimation
 import LoomCoreAnimationCA
 @testable import LoomUI
 
-private final class HostedPicture: LoomNativeControl {
-    let view = NSView()
-    init() { view.wantsLayer = true }
-    func update(_: Element, theme _: LoomTheme, animated _: Bool) {}
-}
-
 private final class HostedGlassView: LoomHostedGlass {
     let view = NSView()
     init() { view.wantsLayer = true }
@@ -312,7 +306,7 @@ final class RowPinsTests: LoomUITestCase {
                     .frame(width: 200, height: 36).rowPin(from: photo * 3 + 5, to: photo * 3 + 7, line: 10, edge: .bottom).id("p\\(photo)")
             }
         }.fillWidth().fillHeight()
-        """, media: { _, _ in HostedPicture() })
+        """, media: { _, _ in EmptyControl(layerBacked: true) })
         list.coalescesListScrollUpdates = true
         func check(_ note: String) throws {
             for photo in 0 ..< 2 {

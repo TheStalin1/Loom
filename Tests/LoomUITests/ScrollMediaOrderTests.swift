@@ -4,13 +4,8 @@ import XCTest
 @testable import LoomCore
 @_spi(LoomTools) @testable import LoomUI
 
-private final class OrderRow: LoomNativeControl {
-    let view = NSView()
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class ScrollMediaOrderTests: LoomUITestCase {
-    private var media: [String: OrderRow] = [:]
+    private var media: [String: EmptyControl] = [:]
 
     override func tearDown() {
         media = [:]
@@ -45,7 +40,7 @@ final class ScrollMediaOrderTests: LoomUITestCase {
         view.mediaFollowsScroll = follow
         view.liftsContentOverMedia = lifts
         view.media = { [weak self] e, _ in
-            let row = OrderRow()
+            let row = EmptyControl()
             self?.media[e.style.image] = row
             return row
         }
@@ -371,7 +366,7 @@ final class ScrollMediaOrderTests: LoomUITestCase {
         view.liftsContentOverMedia = true
         view.renderer.liftsOverMedia = false
         view.mediaFollowsScroll = true
-        view.media = { _, _ in OrderRow() }
+        view.media = { _, _ in EmptyControl() }
         view.updateNow()
         let content = try XCTUnwrap((view.firstScroll()?.renderObject as? ScrollLayer)?.content)
         XCTAssertTrue(Renderer.reaches(try layer(view, "pill1"), content))

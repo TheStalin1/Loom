@@ -4,15 +4,9 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class ClipRow: LoomNativeControl {
-    let view = NSView()
-
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class MediaContainerClipTests: LoomUITestCase {
     func testPassiveSlotReceivesMediaUpdates() throws {
-        let slot = LoomViewSlot(ClipRow().view)
+        let slot = LoomViewSlot(EmptyControl().view)
         slot.hitPolicy = .none
         var sources: [String] = []
         slot.onUpdate = { sources.append($0.style.image) }
@@ -27,7 +21,7 @@ final class MediaContainerClipTests: LoomUITestCase {
     }
 
     func testNativeMediaTracksChangingPathAtConstantSize() throws {
-        let slot = ClipRow()
+        let slot = EmptyControl()
         let doc = try LoomCompiler.compile(#"""
         state shaped = true
         ZStack {
@@ -59,7 +53,7 @@ final class MediaContainerClipTests: LoomUITestCase {
         }.fillWidth()
         """#, width: 800, height: 400, encoded: true)
         view.mediaFollowsScroll = true
-        view.media = { _, _ in ClipRow() }
+        view.media = { _, _ in EmptyControl() }
         keepWindow(view, frame: NSRect(x: 0, y: 0, width: 800, height: 400), deferred: true)
         view.updateNow()
         CATransaction.flush()
@@ -95,7 +89,7 @@ final class MediaContainerClipTests: LoomUITestCase {
         }.frame(width: 300, height: 260).clip()
         """#)
         let view = LoomView(document: try Document(data: doc.encoded()), frame: CGRect(x: 110, y: 66, width: 300, height: 260))
-        view.media = { _, _ in ClipRow() }
+        view.media = { _, _ in EmptyControl() }
         let window = keepWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
         window.contentView?.wantsLayer = true
         window.contentView?.addSubview(view)
@@ -121,7 +115,7 @@ final class MediaContainerClipTests: LoomUITestCase {
             let doc = try LoomCompiler.compile("state top = 54\n" + content)
             let view = LoomView(document: try Document(data: doc.encoded()), frame: frame)
             view.mediaFollowsScroll = true
-            let slot = LoomViewSlot(ClipRow().view)
+            let slot = LoomViewSlot(EmptyControl().view)
             view.media = { _, _ in slot }
             keepWindow(view, frame: frame, deferred: true)
             view.updateNow()

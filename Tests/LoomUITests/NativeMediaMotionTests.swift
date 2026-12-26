@@ -4,13 +4,8 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class MotionMedia: LoomNativeControl {
-    let view: NSView = layerBackedView()
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class NativeMediaMotionTests: XCTestCase {
-    private var made: [String: MotionMedia] = [:]
+    private var made: [String: EmptyControl] = [:]
 
     private func items(_ keys: [String]) -> Value {
         .list(keys.enumerated().map { .record(["k": .string($0.element), "x": .double(Double($0.offset * 24))]) })
@@ -26,7 +21,7 @@ final class NativeMediaMotionTests: XCTestCase {
         }
         """, width: 300, height: 40)
         view.media = { [unowned self] e, _ in
-            let m = MotionMedia()
+            let m = EmptyControl(layerBacked: true)
             self.made[e.style.image] = m
             return m
         }

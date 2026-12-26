@@ -2109,18 +2109,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             slideStep(e, to: local)
             return loom_host_redraw()
         }
-        let f = fraction(e, at: local), preview = scrubValue(e, at: local, trackFraction: f)
-        switch LoomSeekBar.dragStep(for: e, fraction: f, preview: preview) {
+        let result = scrubState.drag(e, atX: local.x, width: e.frame.width, fraction: fraction(e, at: local))
+        if let event = result.hover { runtime.report(event) }
+        switch result.step {
         case .none: break
-        case let .seekLive(value):
-            if let event = scrubState.updateHoverValue(on: e, to: preview) { runtime.report(event) }
-            change(e, .double(value))
         case let .seekPreview(fraction, value):
-            if let event = scrubState.updateHoverValue(on: e, to: value) { runtime.report(event) }
             painter.scrub = (e, fraction)
             runtime.reportScrub(.move, value, of: e)
             loom_host_redraw()
-        case let .knob(value), let .step(value):
+        case let .seekLive(value), let .knob(value), let .step(value):
             change(e, .double(value))
         }
     }

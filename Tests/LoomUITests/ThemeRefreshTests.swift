@@ -168,19 +168,13 @@ final class ThemeRefreshTests: LoomUITestCase {
         XCTAssertEqual(first.pending.count, 0)
     }
 
-    private final class FakeControl: LoomNativeControl {
-        let view = NSView()
-        var themes: [Bool] = []
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) { themes.append(theme.isDark) }
-    }
-
     func testNativeControlsAreRebuiltInTheNewThemeAcrossASwitch() throws {
         let probe = Probe()
-        var made: [FakeControl] = []
+        var made: [ThemeRecordingControl] = []
         func ctx(_ theme: LoomTheme) -> LoomUIContext {
             var c = context(theme, libraries(probe))
             c.nativeControls = [.toggle]
-            c.makeNativeControl = { _, _ in let f = FakeControl(); made.append(f); return f }
+            c.makeNativeControl = { _, _ in let f = ThemeRecordingControl(); made.append(f); return f }
             return c
         }
         let doc = try Document(data: LoomCompiler.compile("state on = true\nVStack { Toggle(isOn: $on) }").encoded())

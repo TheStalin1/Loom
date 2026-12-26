@@ -4,11 +4,6 @@ import XCTest
 @testable import LoomCore
 @_spi(LoomTools) @testable import LoomUI
 
-private final class HostedBox: LoomNativeControl {
-    let view = NSView()
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class PresentationHostTests: LoomUITestCase {
     private let scene = """
     state taps = 0
@@ -22,10 +17,10 @@ final class PresentationHostTests: LoomUITestCase {
     }
     """
 
-    private func makeView() throws -> (LoomView, LoomPresentationHost, HostedBox) {
+    private func makeView() throws -> (LoomView, LoomPresentationHost, EmptyControl) {
         let view = try loomView(scene, width: 300, height: 200, trust: .app)
         view.backgroundToken = "clear"
-        let box = HostedBox()
+        let box = EmptyControl()
         view.media = { _, _ in box }
         keepWindow(view, deferred: true)
         view.updateNow()
@@ -130,7 +125,7 @@ final class PresentationHostTests: LoomUITestCase {
             }.frame(width: 200, height: 120).background("#ffffff").margin(leading: 50, top: 40).id("container")
         }
         """, width: 300, height: 200, trust: .app)
-        let box = HostedBox()
+        let box = EmptyControl()
         view.media = { _, _ in box }
         view.updateNow()
         let container = try XCTUnwrap(view.element(id: "container"))

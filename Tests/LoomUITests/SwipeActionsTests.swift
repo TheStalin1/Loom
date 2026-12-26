@@ -30,12 +30,6 @@ final class SwipeActionsTests: XCTestCase {
 
     final class Box { var events: [(String, [Value])] = [] }
 
-    private final class NativeMedia: LoomNativeControl {
-        let view = NSView()
-
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-    }
-
     static func waitForSimulation() {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
@@ -135,7 +129,7 @@ final class SwipeActionsTests: XCTestCase {
             }
         }
         """
-        let (view, window, _) = try make(source: source, media: { _, _ in NativeMedia() })
+        let (view, window, _) = try make(source: source, media: { _, _ in EmptyControl() })
         defer { window.close() }
         view.hostedViewsFollowScroll = true
         view.updateNow()

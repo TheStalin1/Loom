@@ -5,18 +5,6 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class PlainMedia: LoomNativeControl {
-    let view: NSView = layerBackedView()
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
-private final class FollowingMedia: LoomNativeControl {
-    let view: NSView = layerBackedView()
-    var followsAncestorOpacity: Bool { true }
-    var followsAncestorMotion: Bool { true }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 private final class FramedMedia: LoomHostFramedControl {
     let view: NSView = layerBackedView()
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
@@ -117,7 +105,7 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
     }
 
     func testReactionChipEmojiStaysOnItsPillWhileTheChipMovesOnItsOwnAnimation() throws {
-        let (view, clock) = try host(Self.chips, media: { FollowingMedia() })
+        let (view, clock) = try host(Self.chips, media: { EmptyControl(layerBacked: true, followsOpacity: true, followsMotion: true) })
         let heart = try layer("chip_heart", view), fire = try layer("chip_fire", view)
         let heartEmoji = try native("emoji_heart", view), fireEmoji = try native("emoji_fire", view)
         let pairs = [(heart, heartEmoji), (fire, fireEmoji), (try layer("count_heart", view), heartEmoji), (try layer("count_fire", view), fireEmoji)]
@@ -139,7 +127,7 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
     }
 
     func testCustomEmojiInARowFollowsTheRowSpringWithoutOptingIn() throws {
-        let (view, clock) = try host(Self.rows, media: { PlainMedia() })
+        let (view, clock) = try host(Self.rows, media: { EmptyControl(layerBacked: true) })
         let row = try layer("row_2", view)
         let emoji = try native("emoji_2", view)
         let badge = try native("badge_2", view)
@@ -168,7 +156,7 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
             }
         }.fillWidth().fillHeight()
         """
-        let (view, clock) = try host(source, media: { PlainMedia() })
+        let (view, clock) = try host(source, media: { EmptyControl(layerBacked: true) })
         let drawn = try layer("self", view)
         let emoji = try native("self", view)
         func centre(_ layer: CALayer) throws -> CGPoint {
@@ -206,7 +194,7 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
             }
         }.fillWidth().fillHeight()
         """
-        let (view, clock) = try host(source, media: { PlainMedia() })
+        let (view, clock) = try host(source, media: { EmptyControl(layerBacked: true) })
         view.mediaFollowsScroll = true
         view.retainsFollowedMedia = true
         view.updateNow()
@@ -232,7 +220,7 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
             }
         }.fillWidth().fillHeight()
         """
-        let (plain, plainClock) = try host(still, media: { PlainMedia() })
+        let (plain, plainClock) = try host(still, media: { EmptyControl(layerBacked: true) })
         plain.runtime.set("label", .string("a longer label"))
         plain.updateNow()
         plainClock.advance()

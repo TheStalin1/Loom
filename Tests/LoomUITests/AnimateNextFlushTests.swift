@@ -4,11 +4,6 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
-private final class ProbeControl: LoomNativeControl {
-    let view: NSView = layerBackedView()
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-}
-
 final class AnimateNextFlushTests: XCTestCase {
     private func make() throws -> LoomView {
         let view = try loomView(#"""
@@ -56,7 +51,7 @@ final class AnimateNextFlushTests: XCTestCase {
     }
 
     func testTheNextFlushMovesHostedViewsOnTheGivenSpring() throws {
-        let probe = ProbeControl()
+        let probe = EmptyControl(layerBacked: true)
         let view = try loomView(#"""
         state first = 40
         ScrollView {

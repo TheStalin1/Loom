@@ -161,19 +161,6 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
 
     public var hasPendingUpdate: Bool { cycle.isScheduled || runtime.hasPendingChanges }
 
-    public func startSources() { runtime.activateSources() }
-
-    public func publish(_ name: String, _ value: Value) { runtime.publish(name, value) }
-
-    public func set(_ name: String, _ value: Value) { runtime.set(name, value) }
-
-    public func value(of name: String) -> Value? { runtime.value(of: name) }
-
-    @discardableResult
-    public func handle(_ name: String, _ arguments: [Value] = []) -> Bool {
-        runtime.handle(name, arguments)
-    }
-
     public func updateNow() { update(force: !committed) }
 
     public func fittingSize(for proposal: CGSize = CGSize(width: CGFloat.infinity, height: .infinity)) -> CGSize {
@@ -216,10 +203,6 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     func rootLayerDidLayout() {
         guard cycle.needsUpdate(for: layer.bounds.size, sizesToFit: sizesToFit) else { return }
         update(force: false)
-    }
-
-    private func measure(_ proposal: CGSize) -> CGSize {
-        LoomHostedDocumentCycle.fitted(layoutEngine.size(runtime.root, proposal))
     }
 
     private func refresh() {
@@ -281,7 +264,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         defer { cycle.end() }
         let result = runtime.flush()
         let measures = cycle.measures(width: fittingWidth, changed: force || result.needsLayout)
-        let measured = measures ? measure(CGSize(width: fittingWidth ?? .infinity, height: .infinity)) : intrinsicSize
+        let measured = measures ? measure() : intrinsicSize
         let size: CGSize
         if sizesToFit {
             size = measured

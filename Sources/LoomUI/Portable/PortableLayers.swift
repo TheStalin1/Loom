@@ -582,15 +582,7 @@ public final class LoomLayerHostRootLayer: SimpleLayer {
 }
 
 open class LoomDocumentLayer: SimpleLayer {
-    public var host: LoomLayerHost? {
-        didSet {
-            guard host !== oldValue else { return }
-            oldValue?.layer.removeFromSuperlayer()
-            guard let host else { return }
-            host.scale = contentsScale
-            addSublayer(host.layer)
-        }
-    }
+    public var host: LoomLayerHost? { didSet { replaceHost(oldValue) } }
 
     open override var contentsScale: CGFloat {
         didSet { host?.scale = contentsScale }
@@ -678,19 +670,11 @@ public final class LoomLayerHost {
         set { view.playsHostedLayers = newValue }
     }
 
-    public func startSources() { runtime.activateSources() }
-    public func publish(_ name: String, _ value: Value) { runtime.publish(name, value) }
-    public func set(_ name: String, _ value: Value) { runtime.set(name, value) }
-    public func value(of name: String) -> Value? { runtime.value(of: name) }
-
-    @discardableResult
-    public func handle(_ name: String, _ arguments: [Value] = []) -> Bool { runtime.handle(name, arguments) }
-
     public func updateNow() { view.updateNow() }
 
     public func fittingSize(for proposal: CGSize = CGSize(width: CGFloat.infinity, height: .infinity)) -> CGSize {
         view.updateIfPending()
-        return LoomHostedDocumentCycle.fitted(layoutEngine.size(runtime.root, proposal))
+        return measure(proposal)
     }
 
     public func element(id: String) -> Element? { view.element(id: id) }
@@ -714,7 +698,7 @@ public final class LoomLayerHost {
     private func documentDidUpdate() {
         guard !arranging else { return }
         arranging = true
-        let measured = LoomHostedDocumentCycle.fitted(layoutEngine.size(runtime.root, CGSize(width: fittingWidth ?? .infinity, height: .infinity)))
+        let measured = measure()
         if sizesToFit { layer.bounds.size = measured }
         view.frame.size = layer.bounds.size
         arranging = false

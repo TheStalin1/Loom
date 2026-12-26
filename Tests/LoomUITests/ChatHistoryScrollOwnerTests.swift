@@ -209,7 +209,7 @@ final class ChatHistoryScrollOwnerTests: LoomUITestCase {
         view.structuralAnimation = 0
         let images = StagedImages()
         view.images = images
-        view.media = { _, _ in StagedReaction() }
+        view.media = { _, _ in EmptyControl() }
 
         let anchor = LoomView.LoomScrollPosition(key: .int(106), offset: 0)
         var staged = try XCTUnwrap(rows(101...125).asList)
@@ -250,12 +250,6 @@ final class ChatHistoryScrollOwnerTests: LoomUITestCase {
         let layer = CALayer()
 
         func setPlayable(_ playable: Bool) {}
-    }
-
-    private final class StagedReaction: LoomNativeControl {
-        let view = NSView()
-
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
     }
 
     private final class StagedImages: LoomImageSource {
