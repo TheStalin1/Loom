@@ -137,7 +137,7 @@ public final class Look {
         turnsExactly = isSimple && !hasMask && backdrop.isNull && shadow == nil && !holdsBody && (s.pathData.isEmpty ? isFrameOnly : !draws && !e.hasChildren && !clips)
     }
 
-    static func opacity(_ e: Element) -> Double { Double(e.style.opacity) * (e.kind == .segments && e.style.disabled ? 0.45 : 1) }
+    static func opacity(_ e: Element) -> Double { Double(e.style.opacity) * (e.kind == .segments && e.style.disabled ? Double(LoomSegmentsInks.disabledOpacity) : 1) }
 
     static func blur(_ e: Element) -> Double { blur(Double(e.style.blur)) }
 

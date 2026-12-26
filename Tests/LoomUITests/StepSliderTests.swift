@@ -83,6 +83,12 @@ final class StepSliderTests: LoomUITestCase {
         XCTAssertEqual(layer.thumb.borderColor, view.theme.color(nil, default: "separator"))
     }
 
+    func testTintAndOffTintColorTheTrackAndDots() throws {
+        let (_, _, layer) = try makeView(extra: ".tint(\"#112233\").offTint(\"#445566\")")
+        XCTAssertEqual([layer.accentLine.backgroundColor, layer.grayLine.backgroundColor], [LoomTheme.rgb(0x112233), LoomTheme.rgb(0x445566)])
+        XCTAssertEqual(layer.dots.map(\.backgroundColor), [LoomTheme.rgb(0x112233), LoomTheme.rgb(0x112233), LoomTheme.rgb(0x445566), LoomTheme.rgb(0x445566)])
+    }
+
     func testTitlesAreDrawnAgainWhenStepsReturnAfterBeingEmpty() throws {
         let (view, _, layer) = try makeView(source: """
         state items = ["1h", "1d"]

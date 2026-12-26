@@ -1,6 +1,25 @@
 import Foundation
 
 public struct LoomSliderLayout: Equatable {
+    public struct Colors<Color> {
+        public let track, fill: Color
+        public let knob: (ring: Color, disc: Color)?
+
+        public init(_ style: ElementStyle, isSlider: Bool = true, fraction: CGFloat, resolve: (ColorRef?, String) -> Color) {
+            track = resolve(style.background, "track")
+            if isSlider, style.vertical {
+                fill = resolve(style.tint, "accent")
+                knob = (resolve(fraction == 0 ? style.offTint ?? style.borderColor : style.borderColor, "accent"), resolve(style.foreground, "card"))
+            } else if isSlider, style.lineWidth != nil {
+                fill = resolve(style.tint, "accent")
+                knob = (resolve(style.borderColor, "separator"), resolve(style.foreground, "card"))
+            } else {
+                fill = resolve(style.tint ?? style.foreground, "accent")
+                knob = nil
+            }
+        }
+    }
+
     public enum Form: Equatable {
         case bar
         case plain
@@ -49,6 +68,10 @@ public struct LoomSliderLayout: Equatable {
     public static func fraction(of value: Double, from low: Double, to high: Double) -> CGFloat {
         CGFloat(high > low ? max(0, min(1, (value - low) / (high - low))) : 0)
     }
+
+    public static func fraction(of style: ElementStyle) -> CGFloat { fraction(of: style.value, from: style.minValue, to: style.maxValue) }
+
+    public static func originFraction(of style: ElementStyle) -> CGFloat? { style.origin.map { fraction(of: $0, from: style.minValue, to: style.maxValue) } }
 
     public static func fraction(atX x: CGFloat, width: CGFloat, knob: CGFloat? = nil) -> CGFloat {
         let inset = (knob ?? 0) / 2

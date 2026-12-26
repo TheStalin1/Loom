@@ -81,14 +81,7 @@ struct SegmentsLayout {
         rect = CGRect(origin: .zero, size: e.layerFrame.size)
         labels = options.map { type.line($0.title, face, Ink(0, 0, 0)) }
         icons = options.map(\.icons)
-        var shape = LoomSegmentsLayout()
-        shape.bounds = rect
-        shape.labelSizes = Self.sizes(labels, options)
-        shape.compact = s.compact
-        shape.overlapping = s.overlapping
-        shape.elementRightToLeft = e.rightToLeft
-        shape.fillsHeight = true
-        self.shape = shape
+        shape = LoomSegmentsLayout(bounds: rect, labelSizes: Self.sizes(labels, options), style: s, rightToLeft: e.rightToLeft, fillsHeight: true)
         slots = shape.slots(scrollOffset: offset)
         selected = LoomSegmentSelection.index(of: s.value, count: labels.count, overlapping: s.overlapping)
     }
@@ -186,7 +179,7 @@ extension Painter {
     }
 
     private func titles(_ e: Element, _ layout: SegmentsLayout, _ c: Canvas) {
-        let s = e.style, scale = CGFloat(tilts.scale), strip = strip(e), shown = layout.slots.isEmpty ? nil : strip.pill(at: clock.now)
+        let scale = CGFloat(tilts.scale), strip = strip(e), shown = layout.slots.isEmpty ? nil : strip.pill(at: clock.now)
         if shown?.moves == true { again(1.0 / 60) }
         let inks = LoomSegmentsInks(backdrop: e.segmentBackdrop, darkTheme: palette.isDark)
         let ink = inks.isWhite ? Ink(1, 1, 1) : palette.ink(.token("text"), "text")

@@ -72,7 +72,6 @@ final class GlassLabels {
 
 final class SegmentedGlass: GlassSegmentedInput {
     public weak var element: Element?
-    var origin = CGPoint.zero
 
     init(_ element: Element, layout: MetalGlassSegmentedLayout, selected: Int?) {
         self.element = element
@@ -80,20 +79,6 @@ final class SegmentedGlass: GlassSegmentedInput {
     }
 
     override func receiptTime() -> Double { GlassClock.now() }
-
-    func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
-
-    func press(_ p: CGPoint) { press(at: local(p)) }
-    func drag(_ p: CGPoint) { drag(to: local(p)) }
-    func hover(_ p: CGPoint?) -> Bool { hover(at: p.map(local)) }
-
-    func release(_ p: CGPoint?) -> Int? {
-        if let p { return release(at: local(p)) }
-        cancel()
-        return nil
-    }
-
-    func index(at p: CGPoint) -> Int? { model.layout.pill(at: local(p).x) }
 }
 
 final class PressGlass {

@@ -2544,7 +2544,7 @@ public final class Painter {
     }
 
     private func progress(_ e: Element, _ c: Canvas, _ rect: CGRect) {
-        let bar = LoomSliderLayout(.bar, in: rect.size, fraction: SliderBar.fraction(e)), radii = Radii(Double(rect.height) / 2)
+        let bar = LoomSliderLayout(.bar, in: rect.size, fraction: LoomSliderLayout.fraction(of: e.style)), radii = Radii(Double(rect.height) / 2)
         c.fill(bar.track.offsetBy(dx: rect.minX, dy: rect.minY), radii, palette.ink(e.style.background, "track"))
         c.fill(bar.fill.offsetBy(dx: rect.minX, dy: rect.minY), radii, palette.ink(e.style.tint ?? e.style.foreground, "accent"))
     }

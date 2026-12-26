@@ -228,23 +228,20 @@ extension Painter {
         let selected = LoomSegmentSelection.nearestIndex(of: e.style.value, count: titles.count)
         let control = glassControl(e) ?? SegmentedGlass(e, layout: layout(), selected: selected)
         control.configure(labels: titles, size: size, selected: selected, layout: layout)
-        control.origin = control.model.layout.origin(in: CGRect(origin: .zero, size: e.layerFrame.size))
-        let state = control.model.state(at: GlassClock.now())
+        control.origin = control.origin(in: CGRect(origin: .zero, size: e.layerFrame.size))
         let dark = GlassLook.appearance(e.style.backdrop, palette), corner = c.t.unzoomed(zoom).apply(control.origin)
-        let frame = GlassProgramSegmented(layout: control.model.layout, state: state, dark: dark, key: glass.keyWindow(), origin: corner)
+        let frame = control.frame(at: GlassClock.now(), dark: dark, key: glass.keyWindow(), origin: corner)
         guard glass.segmented(e, frame, zoom: zoom, labels: glassLabels) else {
             segmented[id] = nil
             return false
         }
         segmented[id] = control
-        if state.animating { again(Painter.glassFrame) }
+        if frame.state.animating { again(Painter.glassFrame) }
         return true
     }
 
     public func segmentFrames(of e: Element) -> [CGRect] {
-        if let control = glassControl(e) {
-            return control.model.layout.pillFrames.map { $0.offsetBy(dx: control.origin.x, dy: control.origin.y) }
-        }
+        if let control = glassControl(e) { return control.pillFrames() }
         return segmentsLayout(e).slots
     }
 

@@ -19,7 +19,7 @@ final class LinearBar {
             geometry = LoomSeekBar.geometry(e)
             playback = LoomLinearOptions.playback(e.style.playback)
         }
-        let value = scrubbed.map { CGFloat($0) } ?? SliderBar.fraction(e), picture = geometry.options.scrubber, knob = picture.isEmpty ? nil : size(picture)
+        let value = scrubbed.map { CGFloat($0) } ?? LoomSliderLayout.fraction(of: e.style), picture = geometry.options.scrubber, knob = picture.isEmpty ? nil : size(picture)
         func layout(_ size: CGSize) -> LoomLinearParts { geometry.parts(at: value, in: CGRect(origin: .zero, size: size), scale: scale, scrubber: knob) }
         if scrubbed != nil || link !== e.link || turn > self.turn + 1 { (glide, shown) = (nil, nil) }
         (link, self.turn, wait) = (scrubbed == nil ? e.link : nil, turn, nil)

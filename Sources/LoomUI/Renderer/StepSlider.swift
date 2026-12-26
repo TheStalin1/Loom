@@ -9,6 +9,8 @@ final class StepThumb {
 
     init(_ element: Element) { self.element = element }
 
+    deinit { waiting?.cancel() }
+
     func stopWaiting() {
         waiting?.cancel()
         waiting = nil
@@ -120,34 +122,33 @@ extension Painter {
         if let end = thumb?.heldUntil { again(max(0, end - time)) }
         let position = thumb?.position(at: time) ?? CGFloat(LoomStepSliderGeometry.index(of: s.value, count: s.stepCount))
         let knob = track.thumbRect(at: position), line = track.lineRect, marks = track.marks
-        let on = palette.ink(s.tint, "accent"), off = palette.ink(s.offTint, "secondary"), card = palette.ink(.token("card"), "card")
-        c.fill(place(CGRect(x: line.minX, y: line.minY, width: knob.midX - line.minX, height: line.height)), on)
-        c.fill(place(CGRect(x: knob.midX, y: line.minY, width: line.maxX - knob.midX, height: line.height)), off)
-        for step in marks { c.fill(place(track.squareRect(step)), card) }
+        let colors = LoomStepSliderPalette(s, resolve: palette.ink)
+        c.fill(place(CGRect(x: line.minX, y: line.minY, width: knob.midX - line.minX, height: line.height)), colors.accent)
+        c.fill(place(CGRect(x: knob.midX, y: line.minY, width: line.maxX - knob.midX, height: line.height)), colors.gray)
+        for step in marks { c.fill(place(track.squareRect(step)), colors.card) }
         for step in marks {
-            c.fill(place(track.dotRect(step)), Radii(Double(LoomStepSliderGeometry.dot) / 2), LoomStepSliderGeometry.isPassed(step, at: position) ? on : off)
+            c.fill(place(track.dotRect(step)), Radii(Double(LoomStepSliderGeometry.dot) / 2), LoomStepSliderGeometry.isPassed(step, at: position) ? colors.accent : colors.gray)
         }
         upright { c in
-            let text = palette.ink(.token("text"), "text")
-            for (index, block) in markers.enumerated() { write(block, track.markerRect(index, size: block.size), text, on: c) }
+            for (index, block) in markers.enumerated() { write(block, track.markerRect(index, size: block.size), colors.text, on: c) }
             guard s.stepsTitled, track.per > 0 else { return }
-            let face = palette.face(FontSpec(size: 12)), secondary = palette.ink(.token("secondary"), "secondary")
+            let face = palette.face(FontSpec(size: 12))
             var next = 0
             for (step, option) in LoomStepOption.read(s.steps).enumerated() where !option.title.isEmpty || !option.image.isEmpty {
                 guard step >= next || step == track.count - 1 else { continue }
                 next = step + track.titleStride
                 let block = type.line(option.title, face, Ink(0, 0, 0))
                 guard track.count > 1 else {
-                    write(block, track.captionRect(size: block.size), secondary, on: c)
+                    write(block, track.captionRect(size: block.size), colors.secondary, on: c)
                     continue
                 }
                 let picture: CGSize? = option.image.isEmpty ? nil : images.size(option.image) ?? .zero
                 let frames = track.titleRects(step, title: block.size, image: picture)
                 if let frame = frames.image, !frame.isEmpty { image(e, self.face(e, option.image), c, place(frame), Radii()) }
-                write(block, frames.title, secondary, on: c)
+                write(block, frames.title, colors.secondary, on: c)
             }
         }
-        func drawThumb(_ c: Canvas) { c.fill(place(knob), Radii(10), Ink(1, 1, 1), border: 0.5, borderInk: palette.ink(.token("separator"), "separator")) }
+        func drawThumb(_ c: Canvas) { c.fill(place(knob), Radii(10), Ink(1, 1, 1), border: 0.5, borderInk: colors.border) }
         guard let lens = stepThumbs[ObjectIdentifier(e)]?.lens.look(at: time) else { return drawThumb(c) }
         drawThumb(c.opaque(c.alpha * lens.thumb))
         if !drawsLens(lens, of: e, c, at: place(lens.glass.frame)) { drawThumb(c) }

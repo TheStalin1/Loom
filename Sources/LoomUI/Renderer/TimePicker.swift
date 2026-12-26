@@ -75,15 +75,14 @@ extension Painter {
     func timePicker(_ e: Element, _ canvas: Canvas) {
         var c = canvas
         if e.style.disabled { c.alpha *= 0.5 }
-        let layout = TimeLayout(e, type), active = timeEntry?.element === e ? timeEntry?.index : nil
-        func draw(_ piece: TimeLayout.Piece, _ ink: String) {
-            c.text(piece.block, x: Double(piece.frame.minX), y: Double(piece.frame.midY - piece.block.size.height / 2), width: Double(piece.frame.width), align: .center,
-                   tint: palette.ink(nil, ink))
+        let layout = TimeLayout(e, type), active = timeEntry?.element === e ? timeEntry?.index : nil, colors = LoomTimePickerPalette(resolve: palette.ink)
+        func draw(_ piece: TimeLayout.Piece, _ ink: Ink) {
+            c.text(piece.block, x: Double(piece.frame.minX), y: Double(piece.frame.midY - piece.block.size.height / 2), width: Double(piece.frame.width), align: .center, tint: ink)
         }
         for (index, field) in layout.fields.enumerated() {
-            if index == active { c.fill(field.frame, Radii(4), palette.ink(nil, "accent")) }
-            draw(field, index == active ? "accentText" : "text")
+            if index == active { c.fill(field.frame, Radii(4), colors.accent) }
+            draw(field, index == active ? colors.selected : colors.text)
         }
-        for colon in layout.colons { draw(colon, "secondary") }
+        for colon in layout.colons { draw(colon, colors.separator) }
     }
 }

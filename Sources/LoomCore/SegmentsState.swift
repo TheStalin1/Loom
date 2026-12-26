@@ -49,6 +49,17 @@ public struct LoomSegmentsLayout {
 
     public init() {}
 
+    public init(bounds: CGRect, labelSizes: [CGSize] = [], style: ElementStyle, rightToLeft: Bool,
+                compactStyle: LoomCompactSegmentStyle? = nil, fillsHeight: Bool = false) {
+        self.bounds = bounds
+        self.labelSizes = labelSizes
+        compact = style.compact
+        self.compactStyle = compactStyle
+        overlapping = style.overlapping
+        elementRightToLeft = rightToLeft
+        self.fillsHeight = fillsHeight
+    }
+
     public var controlHeight: CGFloat {
         if fillsHeight { return bounds.height }
         let natural = compactStyle?.height ?? (compact ? LoomSegmentsGeometry.compactHeight : LoomSegmentsGeometry.height)

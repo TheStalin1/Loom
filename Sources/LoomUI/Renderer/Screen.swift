@@ -568,6 +568,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if e.kind == .colorPicker { ColorPicker.of(e).cancel() }
             (drag, painter.scrub) = (nil, nil)
         }
+        followSegmenting()
         followSteps(dragged: drag, at: time)
         if let pressed = painter.pressed, pressed.kind == .button || clearing, pressed.style.disabled || isBusy(pressed) {
             cancelLongPress()
@@ -1688,7 +1689,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             painter.reorder?.cancelHold?()
             painter.reorder = nil
             segmenting = e
-            control.press(at)
+            control.press(at: at)
             return loom_host_redraw()
         }
         if e.kind == .timePicker {
@@ -1753,7 +1754,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if let slider = VerticalSlider(e) {
                 knobGrab = nil
                 #if !LOOM_ANDROID_DEMO
-                if slider.length > 0, slider.knob(at: SliderBar.fraction(e), scale: painter.scale).contains(local) { knobGrab = p }
+                if slider.length > 0, slider.knob(at: LoomSliderLayout.fraction(of: e.style), scale: painter.scale).contains(local) { knobGrab = p }
                 #endif
                 return
             }

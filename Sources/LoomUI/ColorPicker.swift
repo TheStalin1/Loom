@@ -106,10 +106,14 @@ final class ColorPickerLayer: LoomLayer {
         placeKnobs(key.scale)
     }
 
+    private func snappedKnob(_ s: CGFloat) -> (frame: CGRect, phase: CGPoint) {
+        let o = geometry.knob(hsv).origin, side = LoomColorPickerGeometry.knobSide
+        let snapped = CGPoint(x: (o.x * s).rounded(.down) / s, y: (o.y * s).rounded(.down) / s)
+        return (CGRect(origin: snapped, size: CGSize(width: side + 1, height: side + 1)), CGPoint(x: o.x - snapped.x, y: o.y - snapped.y))
+    }
+
     private func placeKnobs(_ s: CGFloat) {
-        let o = geometry.knob(hsv).origin
-        let side = LoomColorPickerGeometry.knobSide
-        let knobFrame = CGRect(x: (o.x * s).rounded(.down) / s, y: (o.y * s).rounded(.down) / s, width: side + 1, height: side + 1)
+        let knobFrame = snappedKnob(s).frame
         if knob.frame != knobFrame { knob.frame = knobFrame }
         let pointerFrame = geometry.pointer(hsv.brightness)
         if pointer.frame != pointerFrame { pointer.frame = pointerFrame }
@@ -125,22 +129,14 @@ final class ColorPickerLayer: LoomLayer {
         guard frame.width > 0, frame.height > 0 else { bar.contents = nil; return }
         let hsv = self.hsv
         bar.contents = ColorPickerLayer.render(frame.size, scale: key.scale, space: key.space) { ctx, size in
-            let bounds = CGRect(origin: .zero, size: size)
-            let path = CGMutablePath()
-            path.addRoundedRect(in: bounds, cornerWidth: bounds.height / 2, cornerHeight: bounds.height / 2)
-            ctx.addPath(path)
+            let bounds = CGRect(origin: .zero, size: size), rect = bounds.insetBy(dx: 1, dy: 1)
+            ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: bounds.height / 2, cornerHeight: bounds.height / 2, transform: nil))
             ctx.setFillColor(LoomColorPickerPalette.white)
             ctx.fillPath()
-            let inner = CGMutablePath()
-            let rect = bounds.insetBy(dx: 1, dy: 1)
-            inner.addRoundedRect(in: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2)
-            ctx.addPath(inner)
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil))
             ctx.clip()
-            let color = LoomHSV(hue: hsv.hue, saturation: hsv.saturation, brightness: 1).cgColor
-            var locations: [CGFloat] = [0, 1]
-            if let gradient = CGGradient(colorsSpace: ColorPickerLayer.deviceSpace, colors: [color, LoomColorPickerPalette.black] as CFArray, locations: &locations) {
-                ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: bounds.width, y: 0), options: [])
-            }
+            ColorPickerLayer.drawLinear(ctx, colors: [LoomHSV(hue: hsv.hue, saturation: hsv.saturation, brightness: 1).cgColor, LoomColorPickerPalette.black],
+                                        locations: [0, 1], to: CGPoint(x: bounds.width, y: 0))
         }
     }
 
@@ -149,10 +145,9 @@ final class ColorPickerLayer: LoomLayer {
         let s = key.scale
         let shadow = ColorPickerLayer.shadowImage(scale: s, space: ColorPickerLayer.deviceSpace)
         let color = hsv.cgColor
-        let o = geometry.knob(hsv).origin
-        let phase = CGPoint(x: o.x - (o.x * s).rounded(.down) / s, y: o.y - (o.y * s).rounded(.down) / s)
-        knob.contents = ColorPickerLayer.render(CGSize(width: side + 1, height: side + 1), scale: s, space: key.space) { ctx, _ in
-            ctx.translateBy(x: phase.x, y: phase.y)
+        let snapped = snappedKnob(s)
+        knob.contents = ColorPickerLayer.render(snapped.frame.size, scale: s, space: key.space) { ctx, _ in
+            ctx.translateBy(x: snapped.phase.x, y: snapped.phase.y)
             let bounds = CGRect(x: 0, y: 0, width: side, height: side)
             ctx.setBlendMode(.copy)
             ctx.setFillColor(LoomColorPickerPalette.clear)
@@ -187,20 +182,18 @@ final class ColorPickerLayer: LoomLayer {
         return ctx.makeImage()
     }
 
-    static func drawGradient(_ ctx: CGContext, _ size: CGSize) {
-        let colors = [0xff0000, 0xffff00, 0x00ff00, 0x00ffff, 0x0000ff, 0xff00ff, 0xff0000].map { rgb($0, 1) }
-        var locations: [CGFloat] = [0.0, 0.16667, 0.33333, 0.5, 0.66667, 0.83334, 1.0]
+    private static func drawLinear(_ ctx: CGContext, colors: [CGColor], locations: [CGFloat], to end: CGPoint) {
+        var locations = locations
         if let gradient = CGGradient(colorsSpace: deviceSpace, colors: colors as CFArray, locations: &locations) {
-            ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: 0), options: [])
-        }
-        var overlayLocations: [CGFloat] = [0, 1]
-        if let overlay = CGGradient(colorsSpace: deviceSpace, colors: [rgb(0xffffff, 0), rgb(0xffffff, 1)] as CFArray, locations: &overlayLocations) {
-            ctx.drawLinearGradient(overlay, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+            ctx.drawLinearGradient(gradient, start: .zero, end: end, options: [])
         }
     }
 
-    static func rgb(_ v: UInt32, _ alpha: CGFloat) -> CGColor {
-        LoomColorPickerPalette.rgb(v, alpha: alpha)
+    static func drawGradient(_ ctx: CGContext, _ size: CGSize) {
+        drawLinear(ctx, colors: [0xff0000, 0xffff00, 0x00ff00, 0x00ffff, 0x0000ff, 0xff00ff, 0xff0000].map { LoomColorPickerPalette.rgb($0, alpha: 1) },
+                   locations: [0.0, 0.16667, 0.33333, 0.5, 0.66667, 0.83334, 1.0], to: CGPoint(x: size.width, y: 0))
+        drawLinear(ctx, colors: [LoomColorPickerPalette.rgb(0xffffff, alpha: 0), LoomColorPickerPalette.rgb(0xffffff, alpha: 1)],
+                   locations: [0, 1], to: CGPoint(x: 0, y: size.height))
     }
 
     private struct GradientKey: Hashable {
@@ -228,8 +221,9 @@ final class ColorPickerLayer: LoomLayer {
         if let hit = shadows[scale] { return hit }
         let side = LoomColorPickerGeometry.knobSide
         let image = render(CGSize(width: side, height: side), scale: scale, space: space) { ctx, size in
-            ctx.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 4.5, color: rgb(0x000000, 0.5))
-            ctx.setFillColor(rgb(0x000000, 0.5))
+            let shade = LoomColorPickerPalette.rgb(0x000000, alpha: 0.5)
+            ctx.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 4.5, color: shade)
+            ctx.setFillColor(shade)
             ctx.fillEllipse(in: CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4))
         }
         shadows[scale] = image
@@ -239,17 +233,14 @@ final class ColorPickerLayer: LoomLayer {
     static func pointerImage(scale: CGFloat, space: CGColorSpace) -> CGImage? {
         if let hit = pointers[scale] { return hit }
         let image = render(LoomColorPickerGeometry.pointerSize, scale: scale, space: space) { ctx, size in
-            let lineWidth: CGFloat = 1
-            let inset = lineWidth / 2
-            let pointerHeight: CGFloat = 6
             ctx.setFillColor(LoomColorPickerPalette.black)
             ctx.setStrokeColor(LoomColorPickerPalette.white)
-            ctx.setLineWidth(lineWidth)
+            ctx.setLineWidth(1)
             ctx.setLineCap(.round)
-            for (base, tip) in [(inset, inset + pointerHeight), (size.height - inset, size.height - inset - pointerHeight)] {
-                ctx.move(to: CGPoint(x: inset, y: base))
-                ctx.addLine(to: CGPoint(x: size.width - inset, y: base))
-                ctx.addLine(to: CGPoint(x: size.width / 2, y: tip))
+            for triangle in LoomColorPickerGeometry.pointerTriangles(in: CGRect(origin: .zero, size: size)) {
+                ctx.move(to: triangle.left)
+                ctx.addLine(to: triangle.right)
+                ctx.addLine(to: triangle.tip)
                 ctx.closePath()
                 ctx.drawPath(using: .fillStroke)
             }

@@ -8,9 +8,9 @@ extension LoomStepSliderMotion {
 }
 
 final class StepSliderLayer: LoomLayer {
-    let accentLine = CALayer()
-    let grayLine = CALayer()
-    let thumb = CALayer()
+    let accentLine = LoomLensLayers.plain()
+    let grayLine = LoomLensLayers.plain()
+    let thumb = LoomLensLayers.plain()
     let lensHost = LoomLensLayers.plain()
     private(set) var lens: LoomLensLayers?
     private(set) var squares: [CALayer] = []
@@ -25,16 +25,8 @@ final class StepSliderLayer: LoomLayer {
     private var titled = false
     private var ink = LoomStepSliderInk<CGColor>()
     private var insets = Insets()
-    private struct Palette: Equatable {
-        var accent: CGColor
-        var gray: CGColor
-        var text: CGColor
-        var card: CGColor
-        var border: CGColor
-    }
-
     private var box: StepSliderBox?
-    private var colors: Palette?
+    private var colors: LoomStepSliderPalette<CGColor>?
     private var images: ((String) -> CGImage?)?
     private var mirrored = false
     private var laidOutScale: CGFloat = 0
@@ -45,12 +37,11 @@ final class StepSliderLayer: LoomLayer {
 
     override func commonInit() {
         super.commonInit()
-        for l in [accentLine, grayLine, thumb] { l.delegate = LoomActionlessDelegate.shared }
         grayLine.anchorPoint = CGPoint(x: 1, y: 0)
         thumb.backgroundColor = LoomTheme.rgb(0xffffff)
         thumb.cornerRadius = LoomStepSliderGeometry.thumbSize.height / 2
         thumb.borderWidth = 0.5
-        if #available(macOS 10.15, *) { thumb.cornerCurve = .continuous }
+        thumb.loomContinuousCorners = true
         thumb.zPosition = 1
         lensHost.zPosition = 2
         addSublayer(accentLine)
@@ -72,7 +63,7 @@ final class StepSliderLayer: LoomLayer {
     override func configure(_ e: Element, theme: LoomTheme) {
         let nextOptions = LoomStepOption.read(e.style.steps)
         let nextTitled = e.style.stepsTitled
-        let nextColors = Palette(accent: theme.color(nil, default: "accent"), gray: theme.color(nil, default: "secondary"), text: theme.color(nil, default: "text"), card: theme.color(nil, default: "card"), border: theme.color(nil, default: "separator"))
+        let nextColors = LoomStepSliderPalette(e.style) { theme.color($0, default: $1) }
         let nextBox = e.textLayout as? StepSliderBox
         let nextMirrored = e.style.flipsForRightToLeft
         let changed = nextOptions != options || nextTitled != titled || insets != e.style.logicalPadding || box !== nextBox || colors != nextColors || nextMirrored != mirrored || contentsScale != laidOutScale
@@ -96,41 +87,40 @@ final class StepSliderLayer: LoomLayer {
         let g = LoomStepSliderGeometry(size: bounds.size, count: options.count, insets: insets, titled: titled, markerWidths: markerWidths, scale: contentsScale)
         geometry = g
         laidOutScale = contentsScale
-        LoomLayerTransaction.begin(animated: false)
-        lensHost.bounds = bounds
-        lensHost.position = .zero
-        lens?.layoutHost(lensHost.bounds)
-        guard g.count > 0 else {
-            for l in [accentLine, grayLine, thumb] { l.isHidden = true }
-            sync(&squares, 0)
-            sync(&dots, 0)
-            sync(&titleLayers, 0)
-            sync(&imageLayers, 0)
-            sync(&markerLayers, 0)
-            ink = LoomStepSliderInk()
-            removeLens()
-            LoomLayerTransaction.commit()
-            return
+        LoomLayerTransaction.still {
+            lensHost.bounds = bounds
+            lensHost.position = .zero
+            lens?.layoutHost(lensHost.bounds)
+            guard g.count > 0 else {
+                for l in [accentLine, grayLine, thumb] { l.isHidden = true }
+                sync(&squares, 0)
+                sync(&dots, 0)
+                sync(&titleLayers, 0)
+                sync(&imageLayers, 0)
+                sync(&markerLayers, 0)
+                ink = LoomStepSliderInk()
+                removeLens()
+                return
+            }
+            for l in [accentLine, grayLine, thumb] { l.isHidden = false }
+            accentLine.backgroundColor = colors.accent
+            accentLine.frame = g.lineRect
+            grayLine.backgroundColor = colors.gray
+            grayLine.position = CGPoint(x: g.lineEnd, y: g.lineY)
+            thumb.borderColor = colors.border
+            sync(&squares, g.marks.count)
+            sync(&dots, g.marks.count)
+            for i in g.marks {
+                squares[i].backgroundColor = colors.card
+                squares[i].frame = g.squareRect(i)
+                dots[i].frame = g.dotRect(i)
+                dots[i].cornerRadius = LoomStepSliderGeometry.dot / 2
+            }
+            layoutTexts(g, colors: colors)
+            counterMirrorTexts()
+            showPosition()
         }
-        for l in [accentLine, grayLine, thumb] { l.isHidden = false }
-        accentLine.backgroundColor = colors.accent
-        accentLine.frame = g.lineRect
-        grayLine.backgroundColor = colors.gray
-        grayLine.position = CGPoint(x: g.lineEnd, y: g.lineY)
-        thumb.borderColor = colors.border
-        sync(&squares, g.marks.count)
-        sync(&dots, g.marks.count)
-        for i in g.marks {
-            squares[i].backgroundColor = colors.card
-            squares[i].frame = g.squareRect(i)
-            dots[i].frame = g.dotRect(i)
-            dots[i].cornerRadius = LoomStepSliderGeometry.dot / 2
-        }
-        layoutTexts(g, colors: colors)
-        counterMirrorTexts()
-        showPosition()
-        LoomLayerTransaction.commit()
-        updateLens(from: nil, animation: .immediate)
+        if g.count > 0 { updateLens(from: nil, animation: .immediate) }
     }
 
     private func sync(_ layers: inout [CALayer], _ count: Int) {
@@ -143,7 +133,7 @@ final class StepSliderLayer: LoomLayer {
         }
     }
 
-    private func layoutTexts(_ g: LoomStepSliderGeometry, colors: Palette) {
+    private func layoutTexts(_ g: LoomStepSliderGeometry, colors: LoomStepSliderPalette<CGColor>) {
         let markers = box?.markers ?? []
         let titles = box?.titles ?? []
         let labels = LoomStepSliderLabels(titles: titles.count, options: options)
@@ -151,9 +141,9 @@ final class StepSliderLayer: LoomLayer {
         sync(&markerLayers, markers.count)
         sync(&titleLayers, shown.count)
         sync(&imageLayers, labels.pictures.count)
-        if ink.changes(texts: (markers + shown).map(\.serial), images: labels.images, colors: [colors.text, colors.gray], scale: contentsScale) {
+        if ink.changes(texts: (markers + shown).map(\.serial), images: labels.images, colors: [colors.text, colors.secondary], scale: contentsScale) {
             for (i, b) in markers.enumerated() { paint(markerLayers[i], b, colors.text) }
-            for (i, b) in shown.enumerated() { paint(titleLayers[i], b, colors.gray) }
+            for (i, b) in shown.enumerated() { paint(titleLayers[i], b, colors.secondary) }
         }
         for (i, b) in markers.enumerated() { markerLayers[i].frame = g.markerRect(i, size: b.size) }
         let scale = max(1, contentsScale)
@@ -245,10 +235,10 @@ final class StepSliderLayer: LoomLayer {
     private func fadeThumb(to opacity: Float) {
         guard thumb.opacity != opacity else { return }
         let previous = thumb.presentation()?.opacity ?? thumb.opacity
-        LoomLayerTransaction.begin(animated: false)
-        thumb.opacity = opacity
-        thumb.add(LoomStepSliderMotion.fade.animation(keyPath: "opacity", from: previous, to: opacity), forKey: "stepFade")
-        LoomLayerTransaction.commit()
+        LoomLayerTransaction.still {
+            thumb.opacity = opacity
+            thumb.add(LoomStepSliderMotion.fade.animation(keyPath: "opacity", from: previous, to: opacity), forKey: "stepFade")
+        }
     }
 
     private func cancelPendingSelection() {

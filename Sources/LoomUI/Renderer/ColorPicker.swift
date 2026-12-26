@@ -44,12 +44,11 @@ final class ColorPicker {
         guard layout.bar.width > 0 else { return }
         let pointer = layout.pointer(color.brightness)
         c.clipping(pointer, Radii()) { c in
-            let left = Double(pointer.minX) + 0.5, right = Double(pointer.maxX) - 0.5, top = Double(pointer.minY) + 0.5, bottom = Double(pointer.maxY) - 0.5
-            for (base, tip) in [(top, top + 6), (bottom, bottom - 6)] {
+            for triangle in LoomColorPickerGeometry.pointerTriangles(in: pointer) {
                 loom_path_begin()
-                c.move(left, base)
-                c.line(right, base)
-                c.line((left + right) / 2, tip)
+                c.move(Double(triangle.left.x), Double(triangle.left.y))
+                c.line(Double(triangle.right.x), Double(triangle.right.y))
+                c.line(Double(triangle.tip.x), Double(triangle.tip.y))
                 loom_path_close()
                 loom_path_fill(black.faded(c.alpha).packed, false)
                 loom_path_stroke(white.faded(c.alpha).packed, Float(c.t.magnitude), 0, 0)

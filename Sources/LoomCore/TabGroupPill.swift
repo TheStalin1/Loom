@@ -8,6 +8,8 @@ public struct TabGroupPill: Equatable {
     public let pill: CGFloat
     public let plate: CGFloat
 
+    public static func pillAlpha(dark: Bool) -> CGFloat { dark ? 0.12 : 0.08 }
+
     public static func dropped(_ frame: CGRect) -> CGRect { frame.insetBy(dx: 10, dy: 8) }
 }
 

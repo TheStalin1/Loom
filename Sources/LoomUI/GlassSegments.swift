@@ -39,8 +39,7 @@ final class LoomSelectionLens {
     private var mode = LoomSelectionLensMode()
     private var sources: [SegmentsLayer.Label] = []
     private var plan = LoomSelectionLensPlan()
-    private var travel: DispatchWorkItem?
-    private var drop: DispatchWorkItem?
+    private var timers: [LoomSelectionLensPlan.Timer: DispatchWorkItem] = [:]
     var scale: CGFloat = 2
 
     init(stage: LoomSegmentsStage) {
@@ -48,13 +47,12 @@ final class LoomSelectionLens {
     }
 
     deinit {
-        travel?.cancel()
-        drop?.cancel()
+        for work in timers.values { work.cancel() }
     }
 
     var liftsOnPress: Bool { layers != nil && !Self.reduceMotion() }
     var isLifted: Bool { plan.isLifted }
-    var hasPending: Bool { travel != nil || drop != nil }
+    var hasPending: Bool { !timers.isEmpty }
 
     func adopt(_ label: SegmentsLayer.Label) {
         (layers?.content ?? stage.viewport).addSublayer(label.layer)
@@ -95,28 +93,21 @@ final class LoomSelectionLens {
     }
 
     private func run(_ step: LoomSelectionLensPlan.Step) {
-        if step.cancelsTravel { cancel(&travel) }
-        if step.cancelsDrop { cancel(&drop) }
+        if step.cancelsTravel { cancel(.travel) }
+        if step.cancelsDrop { cancel(.drop) }
         if let next = step.render { render(selection: next.selection, lifted: next.lifted, animation: next.transition.lens) }
         guard let timer = step.timer else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            switch timer {
-            case .travel: self.travel = nil
-            case .drop: self.drop = nil
-            }
+            self.timers[timer] = nil
             if let next = self.plan.fire(timer) { self.render(selection: next.selection, lifted: next.lifted, animation: next.transition.lens) }
         }
-        switch timer {
-        case .travel: travel = work
-        case .drop: drop = work
-        }
+        timers[timer] = work
         schedule(step.delay, work)
     }
 
-    private func cancel(_ work: inout DispatchWorkItem?) {
-        work?.cancel()
-        work = nil
+    private func cancel(_ timer: LoomSelectionLensPlan.Timer) {
+        timers.removeValue(forKey: timer)?.cancel()
     }
 
     func render(selection frame: CGRect?, lifted: Bool, animation: LoomLensAnimation) {
@@ -134,8 +125,8 @@ final class LoomSelectionLens {
     }
 
     private func settle() {
-        cancel(&travel)
-        cancel(&drop)
+        for work in timers.values { work.cancel() }
+        timers.removeAll()
         plan.settle()
     }
 
@@ -282,6 +273,7 @@ final class SegmentsLayer: LoomLayer {
             lens.reset()
         }
         control.configure(labels: titles, size: size, selected: index, dark: dark, key: key)
+        control.input.origin = control.input.origin(in: bounds)
         stage.viewport.isHidden = true
         state.selectedIndex = LoomSegmentSelection.index(of: s.value, count: titles.count, overlapping: s.overlapping)
         control.mount(on: self)
@@ -298,7 +290,7 @@ final class SegmentsLayer: LoomLayer {
     }
 
     private func applyDisabledOpacity(_ s: ElementStyle) {
-        let next = Float(s.disabled ? 0.45 * s.opacity : s.opacity)
+        let next = Float(s.disabled ? LoomSegmentsInks.disabledOpacity * s.opacity : s.opacity)
         if opacity != next { opacity = next }
     }
 
@@ -321,27 +313,19 @@ final class SegmentsLayer: LoomLayer {
         if s.disabled { cancelTracking() }
         if configureNative(e, theme: theme) { return }
         let box = e.textLayout as? SegmentsBox
-        let options = box == nil ? LoomSegmentOption.read(s.steps) : []
-        var next = LoomSegmentsContent<CGColor>()
-        next.titles = box?.key.titles ?? options.map(\.title)
-        next.icons = LoomSegmentsContent<CGColor>.icons(box?.key.icons ?? options.map(\.icons))
-        next.compact = s.compact
-        next.compactStyle = box?.key.compactStyle
-        let index = LoomSegmentSelection.index(of: s.value, count: next.titles.count, overlapping: s.overlapping)
+        let key = box?.key ?? LoomSegmentsLabels(e, themed: nil)
+        let index = LoomSegmentSelection.index(of: s.value, count: key.titles.count, overlapping: s.overlapping)
         let inks = LoomSegmentsInks(backdrop: s.backdrop, darkTheme: theme.isDark)
         let color = inks.isWhite ? LoomTheme.rgb(0xFFFFFF) : theme.color(.token("text"), default: "text")
         let tint = LoomTheme.faded(color, to: inks.pillAlpha)
-        next.ink = color
-        next.inactiveInk = next.compactStyle.map { theme.color($0.inactiveText, default: "secondary") }
+        let next = LoomSegmentsContent<CGColor>(titles: key.titles, icons: LoomSegmentsContent<CGColor>.icons(key.icons), compact: key.compact,
+                                                compactStyle: key.compactStyle, ink: color, inactiveInk: key.compactStyle.map { theme.color($0.inactiveText, default: "secondary") })
         let rebuilds = content.update(to: next)
         state.layout.bounds = bounds
         let (restarts, change) = state.follow(s.steps, overlapping: s.overlapping, index: index, count: content.titles.count)
         perform(change)
         if restarts { lens.reset() }
-        state.layout.compact = s.compact
-        state.layout.compactStyle = next.compactStyle
-        state.layout.elementRightToLeft = e.rightToLeft
-        state.layout.overlapping = s.overlapping
+        state.layout = LoomSegmentsLayout(bounds: bounds, labelSizes: state.layout.labelSizes, style: s, rightToLeft: e.rightToLeft, compactStyle: next.compactStyle)
         lens.scale = contentsScale
         LoomLayerTransaction.still {
             let selection = stage.selection
@@ -459,8 +443,14 @@ final class SegmentsLayer: LoomLayer {
         }
     }
 
+    private func positionedNative() -> LoomGlassSegmentedControl? {
+        guard let native else { return nil }
+        native.input.origin = native.input.origin(in: bounds)
+        return native
+    }
+
     override func layoutContent() {
-        if let native {
+        if let native = positionedNative() {
             native.dirty = true
             renderer?.scheduleMetalGlass()
             return
@@ -530,15 +520,11 @@ final class SegmentsLayer: LoomLayer {
     }
 
     func hover(at p: CGPoint?) {
-        guard let native else { return }
-        native.hover(at: p.map { native.localPoint($0, hostBounds: bounds) })
+        positionedNative()?.hover(at: p)
     }
 
     func press(at p: CGPoint) {
-        if let native {
-            native.press(at: native.localPoint(p, hostBounds: bounds))
-            return
-        }
+        if let native = positionedNative() { return native.press(at: p) }
         state.layout.bounds = bounds
         guard state.press(at: p) else { return }
         lens.updateMode(content: labels, permitsLens: compactStyle == nil)
@@ -546,18 +532,15 @@ final class SegmentsLayer: LoomLayer {
     }
 
     func drag(to p: CGPoint) {
-        if let native {
-            native.drag(to: native.localPoint(p, hostBounds: bounds))
-            return
-        }
+        if let native = positionedNative() { return native.drag(to: p) }
         state.layout.bounds = bounds
         perform(state.drag(to: p))
     }
 
     func release(at p: CGPoint) -> (index: Int, changed: Bool)? {
-        if let native {
+        if let native = positionedNative() {
             let before = selectedIndex
-            guard let index = native.release(at: native.localPoint(p, hostBounds: bounds)) else { return nil }
+            guard let index = native.release(at: p) else { return nil }
             state.selectedIndex = index
             return (index, index != before)
         }

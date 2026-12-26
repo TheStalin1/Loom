@@ -50,12 +50,7 @@ final class LoomGlassSegmentedInput: GlassSegmentedInput {
     }
 
     func frame(at time: Double, in area: CGRect) -> GlassProgramSegmented {
-        GlassProgramSegmented(layout: model.layout, state: model.state(at: time), dark: dark, key: key, origin: model.layout.origin(in: area))
-    }
-
-    func localPoint(_ p: CGPoint, hostSize: CGSize) -> CGPoint {
-        let at = model.layout.origin(in: CGRect(origin: .zero, size: hostSize))
-        return CGPoint(x: p.x - at.x, y: p.y - at.y)
+        frame(at: time, dark: dark, key: key, origin: origin(in: area))
     }
 }
 

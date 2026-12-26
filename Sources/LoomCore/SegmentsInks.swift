@@ -1,6 +1,8 @@
 import Foundation
 
 public struct LoomSegmentsInks: Equatable {
+    public static let disabledOpacity: CGFloat = 0.45
+
     public let isWhite: Bool
     public let pillAlpha: CGFloat
 

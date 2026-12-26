@@ -5453,11 +5453,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func colorPickerMouseDown(_ p: CGPoint) -> Bool {
         guard let l = colorPicker(at: p), let e = l.owner else { return false }
-        colorPickerTracking = e
-        if e.style.disabled {
+        if e.style.disabled || isBusy(e) {
             l.cancelTracking()
             return true
         }
+        colorPickerTracking = e
         nativeChanged(e, .string(l.press(at: l.convert(p, from: content))))
         return true
     }

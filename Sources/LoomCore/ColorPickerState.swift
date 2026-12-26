@@ -66,6 +66,13 @@ public struct LoomColorPickerGeometry {
         return CGRect(x: bar.minX - size.width / 2 + bar.width * (1 - brightness), y: bar.minY - 6, width: size.width, height: size.height)
     }
 
+    public static func pointerTriangles(in rect: CGRect) -> [(left: CGPoint, right: CGPoint, tip: CGPoint)] {
+        let inset: CGFloat = 0.5, left = rect.minX + inset, right = rect.maxX - inset, mid = (left + right) / 2
+        let top = rect.minY + inset, bottom = rect.maxY - inset
+        return [(CGPoint(x: left, y: top), CGPoint(x: right, y: top), CGPoint(x: mid, y: top + 6)),
+                (CGPoint(x: left, y: bottom), CGPoint(x: right, y: bottom), CGPoint(x: mid, y: bottom - 6))]
+    }
+
     public func part(at point: CGPoint, pointer: CGRect) -> Part {
         bar.width > 0 && (bar.contains(point) || pointer.contains(point)) ? .brightness : .color
     }

@@ -184,6 +184,11 @@ final class ColorPickerTests: XCTestCase {
         XCTAssertEqual(p.hsv.hex, "#2481cc")
 
         view.runtime.set("locked", .bool(false))
+        view.runtime.set("saving", .bool(true))
+        view.updateNow()
+        gesture(view, [start, end])
+        XCTAssertTrue(seen(view).isEmpty)
+        view.runtime.set("saving", .bool(false))
         view.updateNow()
         for key in ["locked", "saving"] {
             let count = seen(view).count

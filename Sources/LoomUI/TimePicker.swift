@@ -130,19 +130,7 @@ extension LoomCodeFieldAccessibility {
 }
 
 final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomFieldGroupTarget, LoomFieldPartTarget {
-    struct Style: Equatable {
-        var text: CGColor
-        var separator: CGColor
-        var accent: CGColor
-        var selected: CGColor
-
-        init(_ theme: LoomTheme) {
-            text = theme.color(nil, default: "text")
-            separator = theme.color(nil, default: "secondary")
-            accent = theme.color(nil, default: "accent")
-            selected = theme.color(nil, default: "accentText")
-        }
-    }
+    typealias Style = LoomTimePickerPalette<CGColor>
 
     static let font = LoomFont.systemFont(ofSize: 13)
 
@@ -155,7 +143,7 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomFieldGroupTarget,
         input = responder
         return responder
     }
-    private(set) var palette = Style(.light)
+    private(set) var palette = Style { LoomTheme.light.color($0, default: $1) }
     var speech: LoomTimePickerSpeech {
         LoomTimePickerSpeech(time, label: label) { [environment = view?.runtime.environment] in environment?.localized($0) }
     }
@@ -177,14 +165,10 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomFieldGroupTarget,
     var time: LoomTimeValue { state.time }
     var focusedField: Int? { state.focusedField }
 
-    override init() {
-        super.init()
+    override func commonInit() {
+        super.commonInit()
         for s in separators { addSublayer(s) }
     }
-
-    override init(layer: Any) { super.init(layer: layer) }
-
-    required init?(coder: NSCoder) { fatalError() }
 
     override var contentsScale: CGFloat {
         didSet { if contentsScale != oldValue { setNeedsLayout() } }
@@ -202,7 +186,7 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomFieldGroupTarget,
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
-        let palette = Style(theme)
+        let palette = Style { theme.color($0, default: $1) }
         let paletteChanged = palette != self.palette
         self.palette = palette
         label = e.style.accessibilityLabel
@@ -250,17 +234,16 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomFieldGroupTarget,
     private func redraw() {
         let scale = max(1, contentsScale)
         let focused = isFocused || becoming ? focusedField : nil
-        LoomLayerTransaction.begin(animated: false)
-        for (i, (l, digits)) in zip(fieldLayers, time.digits).enumerated() {
-            l.configure(string: digits, color: focused == i ? palette.selected : palette.text, fill: focused == i ? palette.accent : nil, scale: scale)
+        LoomLayerTransaction.still {
+            for (i, (l, digits)) in zip(fieldLayers, time.digits).enumerated() {
+                l.configure(string: digits, color: focused == i ? palette.selected : palette.text, fill: focused == i ? palette.accent : nil, scale: scale)
+            }
+            for s in separators {
+                s.configure(string: ":", color: palette.separator, fill: nil, scale: scale)
+            }
+            layoutFields()
+            for layer in fieldLayers + separators { layer.displayIfNeeded() }
         }
-        for s in separators {
-            s.configure(string: ":", color: palette.separator, fill: nil, scale: scale)
-        }
-        layoutFields()
-        for layer in fieldLayers { layer.displayIfNeeded() }
-        for layer in separators { layer.displayIfNeeded() }
-        LoomLayerTransaction.commit()
     }
 
     override func layoutSublayers() {
@@ -272,9 +255,7 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomFieldGroupTarget,
             redraw()
             return
         }
-        LoomLayerTransaction.begin(animated: false)
-        layoutFields()
-        LoomLayerTransaction.commit()
+        LoomLayerTransaction.still { layoutFields() }
     }
 
     private func layoutFields() {
@@ -359,7 +340,7 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomFieldGroupTarget,
     }
 }
 
-final class LoomTimeTextLayer: CALayer {
+final class LoomTimeTextLayer: LoomActionlessCALayer {
     private(set) var string = ""
     private(set) var color: CGColor = .black
     private(set) var fill: CGColor?
@@ -380,8 +361,6 @@ final class LoomTimeTextLayer: CALayer {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-
-    override func action(forKey event: String) -> CAAction? { nil }
 
     func configure(string: String, color: CGColor, fill: CGColor?, scale: CGFloat) {
         guard string != self.string || color != self.color || fill != self.fill || scale != contentsScale else { return }

@@ -106,7 +106,7 @@ extension Painter {
     }
 
     func drawPill(_ frame: CGRect, _ radii: Radii, opacity: Double, _ c: Canvas) {
-        c.fill(frame, radii, palette.ink(.token("text"), "text").opaque((palette.isDark ? 0.12 : 0.08) * opacity))
+        c.fill(frame, radii, palette.ink(.token("text"), "text").opaque(Double(TabGroupPill.pillAlpha(dark: palette.isDark)) * opacity))
     }
 
     func placement(of e: Element, in row: Element) -> Affine {

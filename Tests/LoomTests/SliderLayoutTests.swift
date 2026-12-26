@@ -63,4 +63,17 @@ final class SliderLayoutTests: XCTestCase {
         runtime.root.forEachDescendant { if $0.kind == .slider { forms.append(LoomSliderLayout.Form($0.style)) } }
         XCTAssertEqual(forms, [.plain, .knob(17), .line(3), .line(3), .line(0)])
     }
+
+    func testSharedControlPalettesAndGeometry() throws {
+        let runtime = LoomRuntime(document: try LoomCompiler.compile("VStack { Slider(25, min: 0, max: 100, origin: 50, vertical: true).tint(\"#112233\").offTint(\"#445566\").borderColor(\"#778899\").foreground(\"#aabbcc\"); Slider(0.5, lineWidth: 3).foreground(\"#aabbcc\") }"))
+        let s = runtime.root.children[0].style, flat = runtime.root.children[1].style
+        let show: (ColorRef?, String) -> ColorRef = { $0 ?? .token($1) }
+        XCTAssertEqual([LoomSliderLayout.fraction(of: s), LoomSliderLayout.originFraction(of: s)], [0.25, 0.5])
+        XCTAssertEqual([LoomSliderLayout.Colors(s, fraction: 0, resolve: show).knob?.ring, LoomSliderLayout.Colors(s, fraction: 0.5, resolve: show).knob?.ring], [s.offTint, s.borderColor])
+        XCTAssertEqual([LoomSliderLayout.Colors(flat, fraction: 0.5, resolve: show).knob?.disc, LoomSliderLayout.Colors(flat, isSlider: false, fraction: 0.5, resolve: show).knob?.disc], [flat.foreground, nil])
+        let step = LoomStepSliderPalette(s, resolve: show), time = LoomTimePickerPalette(resolve: show)
+        XCTAssertEqual([step.accent, step.gray, step.secondary, time.selected], [s.tint, s.offTint, .token("secondary"), .token("accentText")])
+        XCTAssertEqual(LoomColorPickerGeometry.pointerTriangles(in: CGRect(x: 0, y: 0, width: 12, height: 42)).map(\.tip), [CGPoint(x: 6, y: 6.5), CGPoint(x: 6, y: 35.5)])
+        XCTAssertEqual([TabGroupPill.pillAlpha(dark: false), TabGroupPill.pillAlpha(dark: true), LoomSegmentsInks.disabledOpacity], [0.08, 0.12, 0.45])
+    }
 }

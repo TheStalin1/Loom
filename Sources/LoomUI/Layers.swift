@@ -3140,20 +3140,18 @@ final class ToggleLayer: LoomLayer {
         }
         let animated = configured && on != isOn
         configured = true
-        LoomLayerTransaction.begin(animated: false)
-        if knobDisabled != disabled {
-            knobDisabled = disabled
-            knob.backgroundColor = LoomTheme.rgb(0xffffff, disabled ? CGFloat(LoomToggleDrag.disabledKnobAlpha) : 1)
+        LoomLayerTransaction.still {
+            if knobDisabled != disabled {
+                knobDisabled = disabled
+                knob.backgroundColor = LoomTheme.rgb(0xffffff, disabled ? CGFloat(LoomToggleDrag.disabledKnobAlpha) : 1)
+            }
+            if disabled, lifted { setLifted(false, animated: false) }
+            apply(on, animated: animated)
         }
-        if disabled, lifted { setLifted(false, animated: false) }
-        apply(on, animated: animated)
-        LoomLayerTransaction.commit()
     }
 
     func move(to on: Bool, animated: Bool) {
-        LoomLayerTransaction.begin(animated: false)
-        apply(on, animated: animated)
-        LoomLayerTransaction.commit()
+        LoomLayerTransaction.still { apply(on, animated: animated) }
     }
 
     private func apply(_ on: Bool, animated: Bool) {
@@ -3166,16 +3164,17 @@ final class ToggleLayer: LoomLayer {
             slider.position = sliderPosition
             track.backgroundColor = color
             if animated && !LoomSwitchMotion.reduceMotion {
+                let now = slider.convertTime(CACurrentMediaTime(), from: nil)
                 var position = previousPosition
                 var velocity = CGPoint.zero
-                if let previousSpring, let s = LoomSwitchMotion.sample(previousSpring, elapsed: (slider.convertTime(CACurrentMediaTime(), from: nil) - previousSpring.beginTime) * Double(previousSpring.speed)) {
+                if let previousSpring, let s = LoomSwitchMotion.sample(previousSpring, elapsed: (now - previousSpring.beginTime) * Double(previousSpring.speed)) {
                     position = s.position
                     velocity = s.velocity
                 }
                 let move = LoomSwitchMotion.spring("position", from: NSValue(point: position), to: NSValue(point: slider.position))
                 let distance = slider.position.x - position.x
                 if abs(distance) > 0.0001 { move.initialVelocity = velocity.x / distance }
-                move.beginTime = slider.convertTime(CACurrentMediaTime(), from: nil)
+                move.beginTime = now
                 slider.add(move, forKey: "switchPosition")
                 if let previousColor {
                     let tint = LoomSwitchMotion.spring("backgroundColor", from: previousColor, to: color)
@@ -3196,16 +3195,16 @@ final class ToggleLayer: LoomLayer {
         guard offset != dragOffset else { return }
         let previous = knob.presentation()?.transform.m41 ?? dragOffset
         dragOffset = offset
-        LoomLayerTransaction.begin(animated: false)
-        for l in [knob, lensHost] {
-            l.transform = CATransform3DMakeTranslation(offset, 0, 0)
-            if animated && !LoomSwitchMotion.reduceMotion {
-                l.add(LoomSwitchMotion.interaction("transform.translation.x", from: NSNumber(value: Double(previous)), to: NSNumber(value: Double(offset))), forKey: "switchOffset")
-            } else {
-                l.removeAnimation(forKey: "switchOffset")
+        LoomLayerTransaction.still {
+            for l in [knob, lensHost] {
+                l.transform = CATransform3DMakeTranslation(offset, 0, 0)
+                if animated && !LoomSwitchMotion.reduceMotion {
+                    l.add(LoomSwitchMotion.interaction("transform.translation.x", from: NSNumber(value: Double(previous)), to: NSNumber(value: Double(offset))), forKey: "switchOffset")
+                } else {
+                    l.removeAnimation(forKey: "switchOffset")
+                }
             }
         }
-        LoomLayerTransaction.commit()
     }
 
     func setLifted(_ on: Bool, animated: Bool = true) {
@@ -3217,24 +3216,24 @@ final class ToggleLayer: LoomLayer {
         let previousOpacity = knob.presentation()?.opacity ?? knob.opacity
         let frame = thumbFrame(lifted: lifted)
         let motion = animated && !LoomSwitchMotion.reduceMotion
-        LoomLayerTransaction.begin(animated: false)
-        knob.frame = frame
-        knob.cornerRadius = frame.height / 2
-        updateLens(animated: motion)
-        if motion {
-            let group = CAAnimationGroup()
-            group.duration = LoomToggleDrag.lift.duration
-            group.animations = [
-                LoomSwitchMotion.interaction("position", from: NSValue(point: CGPoint(x: previousFrame.midX, y: previousFrame.midY)), to: NSValue(point: CGPoint(x: frame.midX, y: frame.midY))),
-                LoomSwitchMotion.interaction("bounds", from: NSValue(rect: CGRect(origin: .zero, size: previousFrame.size)), to: NSValue(rect: CGRect(origin: .zero, size: frame.size))),
-                LoomSwitchMotion.interaction("cornerRadius", from: NSNumber(value: Double(previousRadius)), to: NSNumber(value: Double(knob.cornerRadius))),
-                LoomSwitchMotion.interaction("opacity", from: NSNumber(value: previousOpacity), to: NSNumber(value: knob.opacity))
-            ]
-            knob.add(group, forKey: "switchThumb")
-        } else {
-            knob.removeAnimation(forKey: "switchThumb")
+        LoomLayerTransaction.still {
+            knob.frame = frame
+            knob.cornerRadius = frame.height / 2
+            updateLens(animated: motion)
+            if motion {
+                let group = CAAnimationGroup()
+                group.duration = LoomToggleDrag.lift.duration
+                group.animations = [
+                    LoomSwitchMotion.interaction("position", from: NSValue(point: CGPoint(x: previousFrame.midX, y: previousFrame.midY)), to: NSValue(point: CGPoint(x: frame.midX, y: frame.midY))),
+                    LoomSwitchMotion.interaction("bounds", from: NSValue(rect: CGRect(origin: .zero, size: previousFrame.size)), to: NSValue(rect: CGRect(origin: .zero, size: frame.size))),
+                    LoomSwitchMotion.interaction("cornerRadius", from: NSNumber(value: Double(previousRadius)), to: NSNumber(value: Double(knob.cornerRadius))),
+                    LoomSwitchMotion.interaction("opacity", from: NSNumber(value: previousOpacity), to: NSNumber(value: knob.opacity))
+                ]
+                knob.add(group, forKey: "switchThumb")
+            } else {
+                knob.removeAnimation(forKey: "switchThumb")
+            }
         }
-        LoomLayerTransaction.commit()
     }
 
     private func updateLens(animated: Bool) {
@@ -3250,7 +3249,6 @@ final class ToggleLayer: LoomLayer {
         isOn = false
         lifted = false
         dragOffset = 0
-        knob.transform = CATransform3DIdentity
         onColor = nil
         offColor = nil
         onSource = nil
@@ -3258,26 +3256,26 @@ final class ToggleLayer: LoomLayer {
         knobDisabled = nil
         LoomLensLayers.unmount(&lens)
         knob.opacity = 1
-        lensHost.transform = CATransform3DIdentity
+        for l in [knob, lensHost] { l.transform = CATransform3DIdentity }
         for l in [track, slider, knob, lensHost] { l.removeAllAnimations() }
     }
 
     override func layoutContent() {
-        LoomLayerTransaction.begin(animated: false)
-        let t = trackFrame
-        track.frame = t
-        track.cornerRadius = t.height / 2
-        slider.bounds = CGRect(origin: .zero, size: bounds.size)
-        slider.position = sliderPosition
-        let frame = thumbFrame(lifted: lifted)
-        knob.frame = frame
-        knob.cornerRadius = frame.height / 2
-        if lensHost.bounds != slider.bounds {
-            lensHost.bounds = slider.bounds
-            lensHost.position = .zero
-            if lens != nil { updateLens(animated: false) }
+        LoomLayerTransaction.still {
+            let t = trackFrame
+            track.frame = t
+            track.cornerRadius = t.height / 2
+            slider.bounds = CGRect(origin: .zero, size: bounds.size)
+            slider.position = sliderPosition
+            let frame = thumbFrame(lifted: lifted)
+            knob.frame = frame
+            knob.cornerRadius = frame.height / 2
+            if lensHost.bounds != slider.bounds {
+                lensHost.bounds = slider.bounds
+                lensHost.position = .zero
+                if lens != nil { updateLens(animated: false) }
+            }
         }
-        LoomLayerTransaction.commit()
     }
 }
 
@@ -3325,19 +3323,19 @@ final class BarLayer: LoomLayer {
             configure(e, style: s, theme: theme())
             return
         }
-        fraction = LoomSliderLayout.fraction(of: s.value, from: s.minValue, to: s.maxValue)
+        fraction = LoomSliderLayout.fraction(of: s)
         let width = max(0, lw)
         lineWidth = width
         bar.motion(playback: s.playback, fraction: fraction, lineWidth: width, bounds: bounds, scale: contentsScale, curve: curve)
     }
 
     func configure(_ e: Element, style s: ElementStyle, theme: LoomTheme) {
-        fraction = LoomSliderLayout.fraction(of: s.value, from: s.minValue, to: s.maxValue)
+        fraction = LoomSliderLayout.fraction(of: s)
         hasKnob = e.kind == .slider
         lineWidth = e.kind == .slider ? s.lineWidth.map { max(0, $0) } : nil
         verticalPadding = e.kind == .slider && s.vertical ? s.padding : nil
         knobSize = e.kind == .slider && lineWidth == nil && verticalPadding == nil ? s.knob : nil
-        originFraction = knobSize == nil ? nil : s.origin.map { LoomSliderLayout.fraction(of: $0, from: s.minValue, to: s.maxValue) }
+        originFraction = knobSize == nil ? nil : LoomSliderLayout.originFraction(of: s)
         if let lw = lineWidth, s.linear != .null {
             let bar = linear ?? LoomLinearBar()
             if linear == nil {
@@ -3348,26 +3346,16 @@ final class BarLayer: LoomLayer {
             bar.configure(s.snapshot, theme: theme, fraction: fraction, lineWidth: lw, bounds: bounds, scale: contentsScale, curve: curve, images: theme.images)
             return
         }
-        let fillColor: CGColor
-        if verticalPadding != nil {
-            fillColor = theme.color(s.tint, default: "accent")
-            knobColors = (theme.color(fraction == 0 ? s.offTint ?? s.borderColor : s.borderColor, default: "accent"), theme.color(s.foreground, default: "card"))
-        } else if lineWidth != nil {
-            fillColor = theme.color(s.tint, default: "accent")
-            knobColors = (theme.color(s.borderColor, default: "separator"), theme.color(s.foreground, default: "card"))
-        } else {
-            fillColor = theme.color(s.tint ?? s.foreground, default: "accent")
-            knobColors = nil
+        let colors = LoomSliderLayout.Colors(s, isSlider: hasKnob, fraction: fraction) { theme.color($0, default: $1) }
+        knobColors = colors.knob
+        if fillPainted != colors.fill {
+            fill.backgroundColor = colors.fill
+            tick?.backgroundColor = colors.fill
+            fillPainted = colors.fill
         }
-        if fillPainted != fillColor {
-            fill.backgroundColor = fillColor
-            tick?.backgroundColor = fillColor
-            fillPainted = fillColor
-        }
-        let trackColor = theme.color(s.background, default: "track")
-        if trackPainted != trackColor {
-            track.backgroundColor = trackColor
-            trackPainted = trackColor
+        if trackPainted != colors.track {
+            track.backgroundColor = colors.track
+            trackPainted = colors.track
         }
         if linear != nil { resetLinear() }
         if !hasKnob {
@@ -3413,18 +3401,12 @@ final class BarLayer: LoomLayer {
         if let p = plainShape, p.size == bounds.size, p.knob == hasKnob, fill.superlayer === self {
             if p.fill == layout.fill.width { return }
         } else {
+            prepareTrackFill()
             if hasKnob {
-                knob.contents = nil
-                knobDrawn = nil
                 knob.backgroundColor = LoomTheme.rgb(0xffffff)
                 knob.shadowOpacity = 0.25
             }
-            if fill.superlayer !== self { insertSublayer(fill, above: track) }
-            track.masksToBounds = false
-            if #available(macOS 10.15, *) {
-                fill.cornerCurve = .circular
-                track.cornerCurve = .circular
-            }
+            for l in [fill, track] { l.loomContinuousCorners = false }
             fill.cornerRadius = layout.track.height / 2
             fill.position = layout.fill.origin
             track.frame = layout.track
@@ -3436,15 +3418,26 @@ final class BarLayer: LoomLayer {
         if let place = layout.knob { knob.frame = place }
     }
 
-    private func resetKnob() {
-        knobShape = nil
-        plainShape = nil
-        tick?.removeFromSuperlayer()
-        tick = nil
+    private func prepareTrackFill() {
+        if fill.superlayer !== self { insertSublayer(fill, above: track) }
+        track.masksToBounds = false
         knob.contents = nil
+        knobDrawn = nil
+    }
+
+    private func resetKnobShadow() {
+        plainShape = nil
         knob.shadowRadius = 2
         knob.shadowOffset = CGSize(width: 0, height: 1)
         knob.shadowColor = LoomTheme.rgb(0x000000)
+    }
+
+    private func resetKnob() {
+        knobShape = nil
+        tick?.removeFromSuperlayer()
+        tick = nil
+        knob.contents = nil
+        resetKnobShadow()
     }
 
     private func layoutKnob(_ d: CGFloat) {
@@ -3453,13 +3446,10 @@ final class BarLayer: LoomLayer {
         let shape = CGSize(width: d, height: bounds.height)
         if knobShape != shape {
             knobShape = shape
-            if fill.superlayer !== self { insertSublayer(fill, above: track) }
+            prepareTrackFill()
             if knob.superlayer !== self { addSublayer(knob) }
-            track.masksToBounds = false
             track.cornerRadius = 0
             fill.cornerRadius = 0
-            knob.contents = nil
-            knobDrawn = nil
             knob.borderWidth = 0
             knob.backgroundColor = nil
             knob.cornerRadius = 0
@@ -3494,33 +3484,34 @@ final class BarLayer: LoomLayer {
 
     static let knobPad: CGFloat = 3
 
-    static func shadowedKnobImage(_ d: CGFloat, shift: CGFloat, scale: CGFloat, clipLeft: CGFloat = 0, clipRight: CGFloat = 0) -> CGImage? {
-        let key = "s|\(d)|\(shift)|\(scale)|\(clipLeft)|\(clipRight)"
+    private static func cachedKnob(_ key: String, width w: Int, height h: Int, scale: CGFloat, _ draw: (CGContext) -> Void) -> CGImage? {
         if let hit = knobs.get(key), let image = hit { return image }
-        let side = d + knobPad * 2
-        let w = Int(((side + 1 / scale) * scale).rounded(.up)), h = Int((side * scale).rounded(.up))
-        guard w > 0, w < 1024, h < 1024, let bitmap = LoomBitmap(width: w, height: h, space: LoomRasterSpace.sRGB) else { return nil }
-        let ctx = bitmap.context
-        ctx.scaleBy(x: scale, y: scale)
-        if clipLeft > 0 || clipRight > 0 {
-            ctx.clip(to: CGRect(x: clipLeft, y: 0, width: max(0, side + 1 / scale - clipLeft - clipRight), height: side))
-        }
-        ctx.setShadow(offset: CGSize(width: 0, height: -0.5 * scale), blur: 1.5 * scale, color: LoomTheme.rgb(0x000000, 0.5))
-        ctx.setFillColor(LoomTheme.rgb(0xffffff))
-        ctx.fillEllipse(in: CGRect(x: knobPad + shift / scale, y: knobPad, width: d, height: d))
+        guard w > 0, h > 0, w < 1024, h < 1024, let bitmap = LoomBitmap(width: w, height: h, space: LoomRasterSpace.sRGB) else { return nil }
+        bitmap.context.scaleBy(x: scale, y: scale)
+        draw(bitmap.context)
         let image = bitmap.makeImage()
         knobs.set(key, image)
         return image
     }
 
+    static func shadowedKnobImage(_ d: CGFloat, shift: CGFloat, scale: CGFloat, clipLeft: CGFloat = 0, clipRight: CGFloat = 0) -> CGImage? {
+        let side = d + knobPad * 2
+        let w = Int(((side + 1 / scale) * scale).rounded(.up)), h = Int((side * scale).rounded(.up))
+        return cachedKnob("s|\(d)|\(shift)|\(scale)|\(clipLeft)|\(clipRight)", width: w, height: h, scale: scale) { ctx in
+            if clipLeft > 0 || clipRight > 0 {
+                ctx.clip(to: CGRect(x: clipLeft, y: 0, width: max(0, side + 1 / scale - clipLeft - clipRight), height: side))
+            }
+            ctx.setShadow(offset: CGSize(width: 0, height: -0.5 * scale), blur: 1.5 * scale, color: LoomTheme.rgb(0x000000, 0.5))
+            ctx.setFillColor(LoomTheme.rgb(0xffffff))
+            ctx.fillEllipse(in: CGRect(x: knobPad + shift / scale, y: knobPad, width: d, height: d))
+        }
+    }
+
     private func resetVertical() {
         verticalShape = nil
-        plainShape = nil
         linearShape = nil
         knob.borderWidth = 0
-        knob.shadowRadius = 2
-        knob.shadowOffset = CGSize(width: 0, height: 1)
-        knob.shadowColor = LoomTheme.rgb(0x000000)
+        resetKnobShadow()
     }
 
     private func layoutVertical() {
@@ -3532,17 +3523,11 @@ final class BarLayer: LoomLayer {
         let shape = CGSize(width: slider.content.width, height: layout.lineWidth)
         if verticalShape != shape {
             verticalShape = shape
-            if fill.superlayer !== self { insertSublayer(fill, above: track) }
-            track.masksToBounds = false
+            prepareTrackFill()
             fill.masksToBounds = false
-            if #available(macOS 10.15, *) {
-                fill.cornerCurve = .continuous
-                track.cornerCurve = .continuous
-            }
+            for l in [fill, track] { l.loomContinuousCorners = true }
             track.cornerRadius = layout.lineWidth / 2
             fill.cornerRadius = layout.lineWidth / 2
-            knob.contents = nil
-            knobDrawn = nil
             knob.cornerRadius = slider.content.width / 2
             knob.borderWidth = 2
             knob.shadowColor = LoomTheme.rgb(0x000000, 0.3)
@@ -3567,10 +3552,7 @@ final class BarLayer: LoomLayer {
             if fill.superlayer !== track { track.addSublayer(fill) }
             fill.cornerRadius = lineWidth / 2
             fill.masksToBounds = true
-            if #available(macOS 10.15, *) {
-                fill.cornerCurve = .continuous
-                track.cornerCurve = .continuous
-            }
+            for l in [fill, track] { l.loomContinuousCorners = true }
             knob.cornerRadius = 0
             knob.backgroundColor = nil
             knob.shadowOpacity = 0
@@ -3589,20 +3571,14 @@ final class BarLayer: LoomLayer {
     }
 
     static func knobImage(_ d: CGFloat, scale: CGFloat, ring: CGColor, disc: CGColor) -> CGImage? {
-        let key = "\(d)|\(scale)|\(ImageLayer.colorKey(ring))|\(ImageLayer.colorKey(disc))"
-        if let hit = knobs.get(key), let image = hit { return image }
         let px = Int((d * scale).rounded(.up))
-        guard px > 0, px < 1024, let bitmap = LoomBitmap(width: px, height: px, space: LoomRasterSpace.sRGB) else { return nil }
-        let ctx = bitmap.context
-        ctx.scaleBy(x: scale, y: scale)
-        let rect = CGRect(x: 0, y: 0, width: d, height: d)
-        ctx.setFillColor(ring)
-        ctx.fillEllipse(in: rect)
-        ctx.setFillColor(disc)
-        ctx.fillEllipse(in: rect.insetBy(dx: 1, dy: 1))
-        let image = bitmap.makeImage()
-        knobs.set(key, image)
-        return image
+        return cachedKnob("\(d)|\(scale)|\(ImageLayer.colorKey(ring))|\(ImageLayer.colorKey(disc))", width: px, height: px, scale: scale) { ctx in
+            let rect = CGRect(x: 0, y: 0, width: d, height: d)
+            ctx.setFillColor(ring)
+            ctx.fillEllipse(in: rect)
+            ctx.setFillColor(disc)
+            ctx.fillEllipse(in: rect.insetBy(dx: 1, dy: 1))
+        }
     }
 }
 

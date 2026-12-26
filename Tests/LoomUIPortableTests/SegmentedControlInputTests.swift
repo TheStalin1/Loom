@@ -94,6 +94,12 @@ final class SegmentedControlInputTests: XCTestCase {
         let host = CGSize(width: control.width + 20, height: control.height + 10)
         XCTAssertEqual(input.localPoint(CGPoint(x: 30, y: 9), hostSize: host), CGPoint(x: 20, y: 4))
         XCTAssertEqual(input.frame(at: now, in: CGRect(origin: CGPoint(x: 5, y: 6), size: host)).origin, CGPoint(x: 15, y: 11))
+        input.origin = CGPoint(x: 10, y: 5)
+        let second = input.pillFrames()[1]
+        XCTAssertEqual(input.index(at: CGPoint(x: second.midX, y: second.midY)), 1)
+        input.press(at: CGPoint(x: second.midX, y: second.midY))
+        XCTAssertNil(input.release(at: nil))
+        XCTAssertFalse(input.model.pressing)
     }
 
     func testAnUnchangedFrameIsDrawnOnce() {

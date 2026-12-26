@@ -174,6 +174,17 @@ public struct LoomTimePickerState {
     }
 }
 
+public struct LoomTimePickerPalette<Color: Equatable>: Equatable {
+    public let text, separator, accent, selected: Color
+
+    public init(resolve: (ColorRef?, String) -> Color) {
+        text = resolve(nil, "text")
+        separator = resolve(nil, "secondary")
+        accent = resolve(nil, "accent")
+        selected = resolve(nil, "accentText")
+    }
+}
+
 public struct LoomTimePickerLayout: Equatable {
     public let fields: [CGRect]
     public let separators: [CGRect]

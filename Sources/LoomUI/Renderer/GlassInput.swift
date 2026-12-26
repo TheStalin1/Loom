@@ -26,7 +26,7 @@ extension Screen {
 
     func dragGlass(_ p: CGPoint) -> Bool {
         if let e = segmenting, let control = painter.glassControl(e), let at = local(p, in: e) {
-            control.drag(at)
+            control.drag(to: at)
             return true
         }
         if let held = heldGlow, let e = glassPull?.element, let at = local(p, in: e) {
@@ -60,7 +60,7 @@ extension Screen {
         endGlassPull(at: p, animated: true)
         if let e = segmenting {
             segmenting = nil
-            if let index = painter.glassControl(e)?.release(releasePoint(p, on: e)) { pick(e, index) }
+            if let index = painter.glassControl(e)?.release(at: releasePoint(p, on: e)) { pick(e, index) }
             return true
         }
         return releaseToggle(p, modifiers: modifiers)
@@ -83,11 +83,17 @@ extension Screen {
         segmenting = nil
     }
 
+    func followSegmenting() {
+        guard let e = segmenting, !fieldIsVisible(e) || e.style.disabled || isBusy(e) || e.style.stepCount == 0 else { return }
+        painter.glassControl(e)?.cancel()
+        segmenting = nil
+    }
+
     func hoverSegments(_ p: CGPoint?, _ next: Element?) -> Bool {
         var changed = false
-        if let old = hoveredSegments, old !== next, painter.glassControl(old)?.hover(nil) == true { changed = true }
+        if let old = hoveredSegments, old !== next, painter.glassControl(old)?.hover(at: nil) == true { changed = true }
         hoveredSegments = next
-        if let next, let p, let at = local(p, in: next), painter.glassControl(next)?.hover(at) == true { changed = true }
+        if let next, let p, let at = local(p, in: next), painter.glassControl(next)?.hover(at: at) == true { changed = true }
         return changed
     }
 }

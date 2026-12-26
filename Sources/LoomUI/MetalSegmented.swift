@@ -171,13 +171,9 @@ final class LoomGlassSegmentedControl {
         }
     }
 
-    func localPoint(_ p: CGPoint, hostBounds: CGRect) -> CGPoint {
-        input.localPoint(p, hostSize: hostBounds.size)
-    }
-
     func place(_ frame: CGRect, on host: LoomLayer, scale: CGFloat) {
         if output.frame != frame { output.frame = frame }
         if output.contentsScale != scale { output.contentsScale = scale }
-        if output.superlayer !== host || host.sublayers?.first !== output { host.insertSublayer(output, at: 0) }
+        mount(on: host)
     }
 }

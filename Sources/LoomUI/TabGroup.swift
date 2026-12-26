@@ -126,22 +126,22 @@ final class LoomTabGroupPlugin: LoomTabGroupSession, LoomViewPlugin {
 
     private func attachHost() {
         guard let container, let containerLayer = layer(container) else { return }
-        LoomLayerTransaction.begin(animated: false)
-        if container === group {
-            if host.superlayer !== containerLayer || containerLayer.sublayers?.first !== host {
-                containerLayer.insertSublayer(host, at: 0)
+        LoomLayerTransaction.still {
+            if container === group {
+                if host.superlayer !== containerLayer || containerLayer.sublayers?.first !== host {
+                    containerLayer.insertSublayer(host, at: 0)
+                }
+                host.frame = containerLayer.bounds
+            } else if let parent = containerLayer.superlayer {
+                if host.superlayer !== parent || parent.sublayers.flatMap({ $0.firstIndex(of: host) }).map({ $0 + 1 }) != parent.sublayers?.firstIndex(of: containerLayer) {
+                    parent.insertSublayer(host, below: containerLayer)
+                }
+                host.frame = containerLayer.frame
+                host.bounds = CGRect(origin: .zero, size: containerLayer.bounds.size)
             }
-            host.frame = containerLayer.bounds
-        } else if let parent = containerLayer.superlayer {
-            if host.superlayer !== parent || parent.sublayers.flatMap({ $0.firstIndex(of: host) }).map({ $0 + 1 }) != parent.sublayers?.firstIndex(of: containerLayer) {
-                parent.insertSublayer(host, below: containerLayer)
-            }
-            host.frame = containerLayer.frame
-            host.bounds = CGRect(origin: .zero, size: containerLayer.bounds.size)
+            lens?.layoutHost(host.bounds)
+            if let lens { raise(lens) }
         }
-        lens?.layoutHost(host.bounds)
-        if let lens { raise(lens) }
-        LoomLayerTransaction.commit()
     }
 
     private func raise(_ lens: LoomLensLayers, picked: Bool = false) {
@@ -152,16 +152,16 @@ final class LoomTabGroupPlugin: LoomTabGroupSession, LoomViewPlugin {
     private func updateTheme() {
         guard let theme = view?.theme else { return }
         let text = theme.color(.token("text"), default: "text")
-        let next = text.copy(alpha: theme.isDark ? 0.12 : 0.08) ?? text
+        let next = text.copy(alpha: TabGroupPill.pillAlpha(dark: theme.isDark)) ?? text
         guard tint != next else { return }
         tint = next
-        LoomLayerTransaction.begin(animated: false)
-        pill.backgroundColor = next
-        liftedPlate.backgroundColor = theme.color(.token("card"), default: "card").copy(alpha: 0.85)
-        liftedPlate.borderColor = text.copy(alpha: 0.1)
-        pickupPlate?.backgroundColor = liftedPlate.backgroundColor
-        pickupPlate?.borderColor = liftedPlate.borderColor
-        LoomLayerTransaction.commit()
+        LoomLayerTransaction.still {
+            pill.backgroundColor = next
+            liftedPlate.backgroundColor = theme.color(.token("card"), default: "card").copy(alpha: 0.85)
+            liftedPlate.borderColor = text.copy(alpha: 0.1)
+            pickupPlate?.backgroundColor = liftedPlate.backgroundColor
+            pickupPlate?.borderColor = liftedPlate.borderColor
+        }
     }
 
     private func layer(_ e: Element) -> LoomPluginLayer? { e.renderObject as? LoomPluginLayer }
@@ -176,9 +176,7 @@ final class LoomTabGroupPlugin: LoomTabGroupSession, LoomViewPlugin {
             }
             return layer.transform
         }
-        LoomLayerTransaction.begin(animated: false)
-        view.refreshTransform(e)
-        LoomLayerTransaction.commit()
+        LoomLayerTransaction.still { view.refreshTransform(e) }
         guard let l else { return }
         var from = previous ?? l.transform
         if let offset { from.m41 += offset - pose.offset }
@@ -243,12 +241,12 @@ final class LoomTabGroupPlugin: LoomTabGroupSession, LoomViewPlugin {
             liftedPlate.opacity = Float(look.plate)
             return
         }
-        LoomLayerTransaction.begin(animated: false)
-        pill.cornerRadius = look.frame.height / 2
-        move(pill, to: look.frame, transition: transition)
-        liftedPlate.cornerRadius = look.frame.height / 2
-        move(liftedPlate, to: look.frame, transition: transition)
-        LoomLayerTransaction.commit()
+        LoomLayerTransaction.still {
+            for layer in [pill, liftedPlate] {
+                layer.cornerRadius = look.frame.height / 2
+                move(layer, to: look.frame, transition: transition)
+            }
+        }
         fade(pill, to: Float(look.pill), transition: transition)
         fade(liftedPlate, to: Float(look.plate), transition: transition)
     }
@@ -264,9 +262,7 @@ final class LoomTabGroupPlugin: LoomTabGroupSession, LoomViewPlugin {
     private func fade(_ l: LoomPluginLayer, to opacity: Float, transition: LoomSegmentsTransition) {
         guard l.opacity != opacity else { return }
         let from = l.animation(forKey: "opacity") != nil ? (l.presentation()?.opacity ?? l.opacity) : l.opacity
-        LoomLayerTransaction.begin(animated: false)
-        l.opacity = opacity
-        LoomLayerTransaction.commit()
+        LoomLayerTransaction.still { l.opacity = opacity }
         l.removeAnimation(forKey: "opacity")
         if transition.duration > 0 { animate(l, "opacity", from: from, to: opacity, .easeOut(transition.duration), forKey: "opacity") }
     }
@@ -298,13 +294,13 @@ final class LoomTabGroupPlugin: LoomTabGroupSession, LoomViewPlugin {
     }
 
     override func makeLens(_ wanted: Bool) -> Lens {
-        LoomLayerTransaction.begin(animated: false)
-        LoomLensLayers.unmount(&lens)
-        if wanted, let created = LoomLensLayers.make(in: host) {
-            lens = created
-            raise(created)
+        LoomLayerTransaction.still {
+            LoomLensLayers.unmount(&lens)
+            if wanted, let created = LoomLensLayers.make(in: host) {
+                lens = created
+                raise(created)
+            }
         }
-        LoomLayerTransaction.commit()
         return lens.map { $0.isMetal ? .glass : .native } ?? .flat
     }
 

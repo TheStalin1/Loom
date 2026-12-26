@@ -429,9 +429,9 @@ final class GlassTests: DesktopTextTestCase {
         let element = try XCTUnwrap(screen.hit(CGPoint(x: 200, y: 18)) { $0.kind == .segments }?.element)
         let control = try XCTUnwrap(screen.painter.glassControl(element))
         screen.move(CGPoint(x: centres[2], y: 18), held: false)
-        XCTAssertFalse(control.hover(control.origin.applying(.init(translationX: control.model.layout.pillFrames[2].midX, y: 10))))
+        XCTAssertFalse(control.hover(at: control.origin.applying(.init(translationX: control.model.layout.pillFrames[2].midX, y: 10))))
         screen.move(CGPoint(x: 5, y: 45), held: false)
-        XCTAssertTrue(control.hover(control.origin.applying(.init(translationX: control.model.layout.pillFrames[0].midX, y: 10))))
+        XCTAssertTrue(control.hover(at: control.origin.applying(.init(translationX: control.model.layout.pillFrames[0].midX, y: 10))))
         screen.move(CGPoint(x: 5, y: 45), held: false)
         time = 5
         draw(screen, size)
@@ -823,6 +823,8 @@ final class GlassTests: DesktopTextTestCase {
             screen.show(["gone": .string(gone)])
             time = 0.1
             draw(screen, size)
+            XCTAssertEqual(screen.segmenting == nil, !gone.isEmpty, gone)
+            XCTAssertEqual(screen.painter.segmented.values.first?.model.pressing ?? false, gone.isEmpty, gone)
             screen.up(CGPoint(x: centres[1], y: 18), button: 0, clicks: 1, modifiers: 0)
             XCTAssertEqual(taps(), gone.isEmpty ? ["1"] : [], gone)
             XCTAssertEqual(screen.runtime.value(of: "tab"), .int(gone.isEmpty ? 1 : 0), gone)
@@ -845,7 +847,7 @@ final class GlassTests: DesktopTextTestCase {
         let element = try XCTUnwrap(screen.hit(CGPoint(x: 200, y: 25)) { $0.kind == .segments }?.element)
         let control = try XCTUnwrap(screen.painter.glassControl(element))
         XCTAssertGreaterThan(control.origin.x, 0)
-        XCTAssertEqual(control.model.layout.pillFrames.map { control.hover(CGPoint(x: control.origin.x + $0.midX, y: 25)) }, [true, true, true])
+        XCTAssertEqual(control.model.layout.pillFrames.map { control.hover(at: CGPoint(x: control.origin.x + $0.midX, y: 25)) }, [true, true, true])
     }
 
     func testHeldGlassSegmentsSurviveTheScrollOfTheirLazyList() throws {
@@ -921,7 +923,7 @@ final class GlassTests: DesktopTextTestCase {
         let size = CGSize(width: 400, height: 50)
         let element = try XCTUnwrap(screen.hit(CGPoint(x: 200, y: 18)) { $0.kind == .segments }?.element)
         let control = try XCTUnwrap(screen.painter.glassControl(element))
-        control.press(CGPoint(x: control.origin.x + control.model.layout.pillFrames[1].midX, y: 18))
+        control.press(at: CGPoint(x: control.origin.x + control.model.layout.pillFrames[1].midX, y: 18))
         time = 1
         screen.change(0) { $0.set("tab", .int(2)) }
         draw(screen, size)
