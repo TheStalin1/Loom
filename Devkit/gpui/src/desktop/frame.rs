@@ -1,6 +1,6 @@
 use super::{carry, panes, window, wm};
 use gpui::{
-    App, BorderStyle, Bounds, CursorStyle, Decorations, Hitbox, HitboxBehavior, Hsla, MouseButton, PathBuilder, Pixels, Point, ResizeEdge, Rgba, SharedString,
+    App, BorderStyle, Bounds, CursorStyle, Decorations, Hsla, MouseButton, PathBuilder, Pixels, Point, ResizeEdge, Rgba, SharedString,
     TextAlign, TextRun, Tiling, TruncateFrom, Window, WindowButton, WindowButtonLayout, fill, font, outline, point, px, rgba, size,
 };
 use safer_ffi::prelude::*;
@@ -203,36 +203,6 @@ fn cursor(edge: ResizeEdge) -> CursorStyle {
     }
 }
 
-pub fn hitboxes(window: &mut Window, cx: &App) -> Vec<(Hitbox, CursorStyle)> {
-    let Some(shape) = shown() else { return Vec::new() };
-    let extent = window.viewport_size();
-    let (width, height) = (f32::from(extent.width), f32::from(extent.height));
-    let mut zones = Vec::new();
-    if !shape.bare {
-        zones.push((Bounds::new(point(px(0.), px(0.)), size(extent.width, px(BAR))), CursorStyle::Arrow));
-    }
-    let strips = [
-        (0., CORNER, GRIP, height - 2. * CORNER),
-        (width - GRIP, CORNER, GRIP, height - 2. * CORNER),
-        (CORNER, 0., width - 2. * CORNER, GRIP),
-        (CORNER, height - GRIP, width - 2. * CORNER, GRIP),
-        (0., 0., CORNER, CORNER),
-        (width - CORNER, 0., CORNER, CORNER),
-        (0., height - CORNER, CORNER, CORNER),
-        (width - CORNER, height - CORNER, CORNER, CORNER),
-    ];
-    for (x, y, w, h) in strips {
-        let middle = point(px((x + w / 2.).clamp(0., (width - 1.).max(0.))), px((y + h / 2.).clamp(0., (height - 1.).max(0.))));
-        if let Some(found) = edge(middle, extent, shape) {
-            zones.push((Bounds::new(point(px(x), px(y)), size(px(w.max(0.)), px(h.max(0.)))), cursor(found)));
-        }
-    }
-    if !shape.bare {
-        zones.extend(buttons(extent.width, layout(cx)).map(|(_, bounds)| (bounds, CursorStyle::Arrow)));
-    }
-    zones.into_iter().map(|(bounds, style)| (window.insert_hitbox(bounds, HitboxBehavior::Normal), style)).collect()
-}
-
 fn ink(color: u32) -> (Hsla, Hsla) {
     let background = if color & 0xff == 0 { rgba(0xffffffff) } else { rgba(color | 0xff) };
     let Rgba { r, g, b, .. } = background;
@@ -240,10 +210,10 @@ fn ink(color: u32) -> (Hsla, Hsla) {
     (background.into(), text.into())
 }
 
-pub fn paint(hitboxes: &[(Hitbox, CursorStyle)], window: &mut Window, cx: &mut App) {
+pub fn paint(window: &mut Window, cx: &mut App) {
     let Some(shape) = shown() else { return };
-    for (hitbox, style) in hitboxes {
-        window.set_cursor_style(*style, hitbox);
+    if let Some(part) = HOVER.get() {
+        window.set_window_cursor_style(if let Part::Edge(edge) = part { cursor(edge) } else { CursorStyle::Arrow });
     }
     if shape.bare {
         return;
@@ -398,6 +368,91 @@ mod tests {
         assert_eq!(places, [(WindowButton::Close, 6.), (WindowButton::Minimize, 834.), (WindowButton::Maximize, 870.)]);
         let narrow: Vec<_> = buttons(px(100.), layout).map(|(_, bounds)| f32::from(bounds.right())).collect();
         assert_eq!(narrow, [30., 58., 94.]);
+    }
+
+    #[cfg(feature = "capture")]
+    extern "C" fn page(_: f32, _: f32, _: f32, _: f64) {
+        crate::desktop::stage::loom_cursor(1);
+    }
+
+    #[cfg(feature = "capture")]
+    extern "C" fn page_under_the_bar(width: f32, height: f32, scale: f32, time: f64) {
+        SHAPE.set(Some(free()));
+        loom_host_frame_inset(char_p::new("Film").as_ref(), 0);
+        page(width, height, scale, time);
+    }
+
+    #[cfg(feature = "capture")]
+    fn window_with_its_frame(page: extern "C" fn(f32, f32, f32, f64), bounds: gpui::WindowBounds, body: impl FnOnce(&mut gpui::VisualTestContext, &dyn Fn(Option<Point<Pixels>>, &mut gpui::VisualTestContext) -> String)) {
+        use crate::desktop::media;
+        use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowOptions};
+        extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
+        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+        extern "C" fn key(_: u32, _: u32, _: u32) {}
+        let _guard = media::tests::exclusive();
+        window::install_hooks(page, mouse, scroll, key);
+        wm::loom_host_bare_window(0);
+        let cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let opening = cx.update(|cx| cx.open_window(WindowOptions { window_bounds: Some(bounds), ..Default::default() }, window::screen));
+        cx.run_until_parked();
+        let handle = cx.foreground_executor().block_on(opening).unwrap();
+        let mut cx = VisualTestContext::from_window(handle.into(), &cx);
+        body(&mut cx, &|position, cx| {
+            if let Some(position) = position {
+                cx.simulate_mouse_move(position, None, Modifiers::default());
+            }
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.cx.update(|cx| cx.debug_state()["windows"][0]["cursor_style"].as_str().unwrap_or_default().to_owned())
+        });
+        panes::closed(0);
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+        SHAPE.set(None);
+        ASKED.set(false);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn the_bar_and_its_buttons_show_an_ordinary_arrow_and_the_edge_above_them_its_own() {
+        window_with_its_frame(page_under_the_bar, gpui::WindowBounds::Windowed(Bounds::new(Point::default(), EXTENT)), |cx, cursor_at| {
+            let mut places: Vec<_> = cx.update(|_, cx| buttons(EXTENT.width, layout(cx)).map(|(_, bounds)| bounds.center()).collect());
+            assert!(!places.is_empty());
+            places.push(point(px(450.), px(20.)));
+            for place in places {
+                assert_eq!(cursor_at(Some(place), cx), "Arrow", "{place:?}");
+                assert_eq!(cursor_at(Some(point(place.x, px(2.))), cx), "ResizeUpDown", "{place:?}");
+                assert_eq!(cursor_at(Some(EXTENT.center()), cx), "PointingHand", "{place:?}");
+            }
+        });
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn an_edge_that_resizes_shows_its_arrows_over_the_cursor_of_the_page() {
+        window_with_its_frame(page, gpui::WindowBounds::Windowed(Bounds::new(Point::default(), EXTENT)), |cx, cursor_at| {
+            for (x, y, edge) in EDGES {
+                assert_eq!(cursor_at(Some(point(px(x), px(y))), cx), format!("{:?}", cursor(edge)), "{edge:?}");
+                assert_eq!(cursor_at(Some(EXTENT.center()), cx), "PointingHand", "{edge:?}");
+            }
+        });
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_window_that_opens_full_screen_shows_arrows_only_after_it_leaves() {
+        window_with_its_frame(page, gpui::WindowBounds::Fullscreen(Bounds::new(Point::default(), EXTENT)), |cx, cursor_at| {
+            let extent = cx.update(|window, _| window.viewport_size());
+            for (x, y, edge) in EDGES {
+                let place = point(extent.width * (x / 900.), extent.height * (y / 640.));
+                assert_eq!(cursor_at(Some(place), cx), "PointingHand", "{edge:?}");
+            }
+            for expected in ["ResizeUpLeftDownRight", "PointingHand"] {
+                cx.update(|window, _| window.toggle_fullscreen());
+                cx.run_until_parked();
+                assert_eq!(cursor_at(None, cx), "PointingHand");
+                assert_eq!(cursor_at(Some(point(px(2.), px(2.))), cx), expected);
+            }
+        });
     }
 
     #[cfg(feature = "capture")]
