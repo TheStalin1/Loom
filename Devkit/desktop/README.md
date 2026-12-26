@@ -253,7 +253,7 @@ In a lazy list or grid, the rows that data adds or removes play. Rows that only 
 python3 sync-fixtures.py <telegram checkout>
 ```
 
-This fills `assets`. With Telegram's `TelegramLibraries.json` beside the prelude, a `TextField` without a background has no plate, like in Telegram (`nativeControls`). To see the Telegram screens in a downloaded package, copy `assets` next to the program.
+This fills `assets`. The chosen output folder may be a link, but the generated paths inside it must be ordinary directories and unlinked files: the exporter rejects linked destinations before writing anything. With Telegram's `TelegramLibraries.json` beside the prelude, a `TextField` without a background has no plate, like in Telegram (`nativeControls`). To see the Telegram screens in a downloaded package, copy `assets` next to the program.
 
 ## Your own components and screens
 
