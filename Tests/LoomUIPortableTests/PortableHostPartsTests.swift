@@ -347,6 +347,39 @@ final class PortableHostPartsTests: HeldMotionTestCase {
         withExtendedLifetime(subscription) {}
     }
 
+    #if !canImport(Darwin)
+    func testAHostThatObservesFoldersReplacesThePollUntilTheFolderIsGone() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("loom-overrides-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var report: ((Bool) -> Void)?, stops = 0
+        LoomOverrideWatcher.observeDirectory = { path, queue, changed in
+            XCTAssertEqual(path, directory.path)
+            report = { isGone in queue.async { changed(isGone) } }
+            return { stops += 1 }
+        }
+        defer { LoomOverrideWatcher.observeDirectory = nil }
+        let watcher = LoomOverrideWatcher(directory: directory), changed = expectation(description: "changed"), polled = expectation(description: "polled")
+        let subscriptions = [watcher.subscribe(id: "sample.screen") { changed.fulfill() }, watcher.subscribe(id: "sample.other") { polled.fulfill() }]
+        watcher.coalescing = 0.01
+        watcher.start { _ in }
+        XCTAssertEqual(watcher.scans, 1)
+        try Data("Rect()".utf8).write(to: directory.appendingPathComponent("sample.screen.loom"))
+        try XCTUnwrap(report)(false)
+        wait(for: [changed], timeout: 10)
+        XCTAssertEqual(watcher.scans, 2)
+        XCTAssertEqual(stops, 0)
+        try XCTUnwrap(report)(true)
+        XCTAssertGreaterThanOrEqual(watcher.scans, 2)
+        XCTAssertEqual(stops, 1)
+        try Data("Rect()".utf8).write(to: directory.appendingPathComponent("sample.other.loom"))
+        wait(for: [polled], timeout: 10)
+        watcher.stop()
+        XCTAssertEqual(stops, 1)
+        withExtendedLifetime(subscriptions) {}
+    }
+    #endif
+
     func testAViewKeepsTheHandlersOfItsSlot() {
         final class Content {}
         var sizes = [CGSize](), windows = [Bool]()

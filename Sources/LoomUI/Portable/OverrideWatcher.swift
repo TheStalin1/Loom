@@ -18,6 +18,12 @@ public final class LoomOverrideWatcher {
 
     private static let registryLock = NSLock()
     private static var registry: [String: LoomOverrideWatcher] = [:]
+    public typealias DirectoryObserver = (_ path: String, _ queue: DispatchQueue, _ changed: @escaping (_ isGone: Bool) -> Void) -> (() -> Void)?
+    private static var directoryObserver: DirectoryObserver?
+    public static var observeDirectory: DirectoryObserver? {
+        get { registryLock.withLock { directoryObserver } }
+        set { registryLock.withLock { directoryObserver = newValue } }
+    }
 
     public static func shared(_ directory: URL) -> LoomOverrideWatcher {
         registryLock.lock()

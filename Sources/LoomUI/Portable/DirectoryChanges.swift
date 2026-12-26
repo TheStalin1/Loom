@@ -51,11 +51,21 @@ final class LoomDirectoryChanges {
 }
 #else
 final class LoomDirectoryChanges {
-    static let interval = 1.0
-    private let timer: DispatchSourceTimer
+    static let interval = 3.0
+    private var stop = {}
 
     init?(_ directory: URL, on queue: DispatchQueue, _ changed: @escaping () -> Void) {
-        timer = DispatchSource.makeTimerSource(queue: queue)
+        let observed = LoomOverrideWatcher.observeDirectory?(directory.path, queue) { [weak self] isGone in
+            if isGone { self?.poll(directory, on: queue, changed) }
+            changed()
+        }
+        if let observed { stop = observed } else { poll(directory, on: queue, changed) }
+    }
+
+    private func poll(_ directory: URL, on queue: DispatchQueue, _ changed: @escaping () -> Void) {
+        stop()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        stop = { timer.cancel() }
         var seen = Self.stamp(directory)
         timer.setEventHandler {
             let now = Self.stamp(directory)
@@ -76,6 +86,6 @@ final class LoomDirectoryChanges {
     }
 
     func follow(_ names: Set<String>) {}
-    func cancel() { timer.cancel() }
+    func cancel() { stop() }
 }
 #endif
