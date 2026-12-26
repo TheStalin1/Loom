@@ -2,6 +2,8 @@
 
 mod pictures;
 pub mod assistive;
+#[cfg(feature = "device-loss")]
+pub mod graphics;
 pub mod hello;
 pub mod passkey_creation;
 pub mod preview;

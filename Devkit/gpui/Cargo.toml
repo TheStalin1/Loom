@@ -75,6 +75,7 @@ crate-type = ["staticlib", "rlib"]
 x11rb = { version = "0.13", features = ["xtest"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
+loom_win32_shell = { path = "windows_shell", features = ["device-loss"] }
 windows = { version = "0.62", features = ["Media_Control", "Media_SpeechSynthesis"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
