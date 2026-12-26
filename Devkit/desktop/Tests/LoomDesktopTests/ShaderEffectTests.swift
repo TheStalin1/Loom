@@ -165,4 +165,17 @@ final class ShaderEffectTests: XCTestCase {
         XCTAssertNil(stage.nextFrame(at: 1))
         XCTAssertTrue(stage.painter.effectClocks.isEmpty)
     }
+
+    func testEffectsTweenArgsAndBlurPassesAndAcceptWideMosaicValues() throws {
+        let gray = try Stage("state k = 1.0\n\(square).colorEffect(\"grayscale\", k, animatesArgs: true).animation(duration: 1, curve: \"linear\")")
+        XCTAssertNil(gray.nextFrame(at: 0))
+        gray.set("k", 0)
+        XCTAssertTrue(gray.nextFrame(at: 1) != nil && gray.nextFrame(at: 1.5) != nil && gray.nextFrame(at: 2.1) == nil)
+        let blur = try Stage("state r = 0.0\n\(square).layerEffect(\"identity\", passes: [[\"blur\": r]]).animation(duration: 1, curve: \"linear\")")
+        XCTAssertNil(blur.nextFrame(at: 0))
+        blur.set("r", 8)
+        XCTAssertTrue(blur.nextFrame(at: 1) != nil && blur.nextFrame(at: 1.5) != nil && blur.nextFrame(at: 2.1) == nil)
+        let wide = try Stage("let starts = map(range(300), i => i == 299 ? 0.5 : 0)\n\(square).layerEffect(\"mosaic\", [300, 1], 0.1, textures: [[\"values\": starts, \"width\": 300, \"height\": 1]], animated: true)")
+        XCTAssertTrue(wide.nextFrame(at: 1) != nil && wide.nextFrame(at: 1.6) != nil && wide.nextFrame(at: 1.8) == nil)
+    }
 }

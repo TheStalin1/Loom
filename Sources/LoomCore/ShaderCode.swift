@@ -568,4 +568,11 @@ public struct LoomScatterGrid: Equatable {
         (columns, rows) = dimensions(step)
         block = base + step
     }
+
+    public init?(name: String, width: Double, height: Double, block: Double, requestedLimit: Float, trusted: Bool) {
+        guard LoomShaderCode.scattered.contains(name) else { return nil }
+        let most = trusted ? LoomShaderCode.maxAppScatterBlocks : LoomShaderCode.maxScatterBlocks
+        let asked = requestedLimit >= 1 && requestedLimit.isFinite ? Int(min(requestedLimit, Float(most))) : most
+        self.init(width: width, height: height, block: block, limit: asked)
+    }
 }

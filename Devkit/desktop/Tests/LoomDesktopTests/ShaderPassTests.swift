@@ -401,4 +401,12 @@ final class ShaderPassTests: XCTestCase {
         _ = try stage.picture()
         XCTAssertEqual(stage.painter.portableFills.computed, drawn)
     }
+
+    func testPassPointerInjectsBeyondExplicitArgs() throws {
+        let stage = try Stage("MetalView(\"halves\", passes: [[\"shader\": \"swap\", \"pointer\": 2]]).frame(width: 40, height: 20)")
+        var passes = stage.passes
+        XCTAssertEqual(passes.first?.args.count, LoomShaderArguments.scalarCount)
+        XCTAssertTrue(LoomShaderPass.inject(SIMD4(0.5, -0.5, 1, 0), into: &passes))
+        XCTAssertEqual(LoomShaderArguments.unpack(passes[0].args)[2], SIMD4(0.5, -0.5, 1, 0))
+    }
 }

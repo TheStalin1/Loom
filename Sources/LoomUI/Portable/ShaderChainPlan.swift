@@ -65,7 +65,7 @@ struct LoomShaderChainPlan {
                 current = scaled
                 continue
             }
-            guard max(pass.radius, pass.radiusY) * Float(scale) > 0.01 else { continue }
+            guard pass.isVisibleBlur(scale: Float(scale)) else { continue }
             while Self.sigma(pass, at: current, of: target, scale: scale) > Self.maxSigma, current.width > 2, current.height > 2 {
                 current = Size(width: max(1, current.width / 2), height: max(1, current.height / 2))
                 draws.append(Draw(kind: .copy, size: current, scale: scale, contentScale: scale))

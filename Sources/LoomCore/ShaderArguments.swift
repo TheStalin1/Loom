@@ -1,3 +1,35 @@
+public struct LoomShaderSpec {
+    public var name = "", args: [Value] = [], animated = false, fill = false, still = false, animatesArgs = false
+    public var passes: Value = .null, instances: Value = .null, clock: Value = .null, textures: Value = .null
+    public var place: String?, fps: Double = 0
+
+    public init(_ value: Value) {
+        switch value {
+        case let .string(text): name = text
+        case let .record(fields):
+            name = fields["value"]?.asString ?? ""
+            args = fields["args"]?.asList ?? []
+            animated = fields["animated"]?.isTruthy ?? false
+            fill = fields["fill"]?.isTruthy ?? false
+            passes = fields["passes"] ?? .null
+            instances = fields["instances"] ?? .null
+            place = fields["place"]?.asString
+            still = fields["still"]?.isTruthy ?? false
+            animatesArgs = fields["animatesArgs"]?.isTruthy ?? false
+            clock = fields["clock"] ?? .null
+            fps = fields["fps"]?.asDouble ?? 0
+            textures = fields["textures"] ?? .null
+        default: break
+        }
+    }
+
+    public var clampedFps: Double { fps.isFinite ? max(0, min(240, fps)) : 0 }
+
+    public static func seconds(from elapsed: Double, still: Bool, moving: Bool) -> Float {
+        still && !moving ? 0 : Float(elapsed.truncatingRemainder(dividingBy: 3600))
+    }
+}
+
 public enum LoomShaderArguments {
     public static let slotCount = 8
     public static let scalarCount = slotCount * 4
@@ -59,12 +91,21 @@ public enum LoomShaderArguments {
         return shown
     }
 
-    public static func inject(_ argument: SIMD4<Float>, at index: Int, into packed: inout [Float]) {
+    public static func unpack(_ scalars: [Float]) -> [SIMD4<Float>] {
+        guard scalars.count >= 4 else { return [] }
+        return stride(from: 0, to: scalars.count - 3, by: 4).map { SIMD4(scalars[$0], scalars[$0 + 1], scalars[$0 + 2], scalars[$0 + 3]) }
+    }
+
+    @discardableResult
+    public static func inject(_ argument: SIMD4<Float>, at index: Int, into packed: inout [Float]) -> Bool {
         let offset = index * 4
-        guard index >= 0, offset + 3 < packed.count else { return }
-        packed[offset] = argument.x
-        packed[offset + 1] = argument.y
-        packed[offset + 2] = argument.z
-        packed[offset + 3] = argument.w
+        guard index >= 0, offset + 3 < packed.count else { return false }
+        let values = [argument.x, argument.y, argument.z, argument.w]
+        var changed = false
+        for i in 0..<4 where packed[offset + i] != values[i] {
+            packed[offset + i] = values[i]
+            changed = true
+        }
+        return changed
     }
 }

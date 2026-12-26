@@ -7,15 +7,14 @@ enum ShaderEffect: String {
     case grayscale, tint, shimmer, noise, wave, ripple, pixellate, mosaic, glow, identity, scatter, document
 
     init?(_ e: Element) {
-        let shader = e.style.shader, fields = shader.fields
-        guard Self.covers(e), fields?["fill"]?.isTruthy != true, fields?["instances"] ?? .null == .null, let passes = Self.passes(of: shader),
-              let name = shader.asString ?? fields?["value"]?.asString, name != "identity" || !passes.isEmpty else { return nil }
-        self = Self(rawValue: name) ?? .document
+        let spec = LoomShaderSpec(e.style.shader)
+        guard Self.covers(e), !spec.fill, spec.instances == .null, !spec.name.isEmpty, let passes = Self.passes(of: spec.passes),
+              spec.name != "identity" || !passes.isEmpty else { return nil }
+        self = Self(rawValue: spec.name) ?? .document
     }
 
-    static func passes(of shader: Value) -> [LoomShaderPass]? {
-        let value = shader.fields?["passes"] ?? .null
-        return value == .null ? [] : LoomShaderPass.list(value, trusted: false) { _ in [] }
+    static func passes(of value: Value) -> [LoomShaderPass]? {
+        value == .null ? [] : LoomShaderPass.list(value, trusted: false) { _ in [] }
     }
 
     static func covers(_ e: Element) -> Bool {
@@ -78,18 +77,13 @@ struct EffectShade {
 
     let visible: Area
     private let code: UInt32
-    private let moves: Bool
+    private var moves = false, animated = false, transitioning = false
     private let arguments: ShaderArguments
-    private let animated: Bool
     private let size: CGSize
     private let area: Area
     private let reach: Double
-    private let starts: [Float]
-    private let columns: Int
-    private let start: Double
-    private let end: Double
-    private let passes: [LoomShaderPass]
-    private let inputs: [BoundInput]
+    private var starts: [Float] = [], columns = 0, start = -Double.infinity, end = Double.infinity
+    private var passes: [LoomShaderPass] = [], inputs: [BoundInput] = []
 
     static func layers(of e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect, _ visible: Area, in painter: Painter) -> [EffectShade] {
         guard look.isShaded, c.t.isStraight, bounds.width > 0, bounds.height > 0 else { return [] }
@@ -106,62 +100,46 @@ struct EffectShade {
         let value = e.style.alphaMorphology
         guard let plan = AlphaMorphologyPlan(value: value, limit: painter.silhouetteLimit) else { return nil }
         code = Self.silhouette
-        moves = false
-        animated = false
         size = bounds.size
         arguments = ShaderArguments(plan, painter.palette.ink(value.fields?["color"].flatMap(ColorRef.init), "white"))
         area = c.t.area(bounds)
         reach = Double(abs(plan.radius) + 3 * plan.blur) * max(c.t.a, c.t.d)
         self.visible = Self.area(area, visible, reach)
-        starts = []
-        columns = 0
-        start = -.infinity
-        end = .infinity
-        passes = []
-        inputs = []
     }
 
     private init?(_ effect: ShaderEffect, _ e: Element, _ c: Canvas, _ bounds: CGRect, _ visible: Area, in painter: Painter) {
-        let fields = e.style.shader.fields, name = e.style.shader.asString ?? fields?["value"]?.asString ?? ""
-        let program = painter.portableFills.shaders[name], effect = program == nil ? effect : .document
+        let spec = LoomShaderSpec(e.style.shader)
+        let program = painter.portableFills.shaders[spec.name], effect = program == nil ? effect : .document
         if effect == .document {
             guard let program, program.isEffect else {
-                Log.note("no drawing for shader \(name)")
+                Log.note("no drawing for shader \(spec.name)")
                 return nil
             }
         }
-        let moves = effect.moves && fields?["animated"]?.isTruthy == true
+        let moves = effect.moves && spec.animated
         guard !(effect == .mosaic && moves && painter.reducesMotion) else { return nil }
         code = effect.code + (program?.id ?? 0)
         self.moves = effect.moves
         size = bounds.size
         animated = moves && !painter.reducesMotion
-        var aimed = ShaderArguments(fields?["args"]?.asList ?? [], painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted, unlimited: program != nil))
+        var aimed = ShaderArguments(spec.args, painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted, unlimited: program != nil))
+        var passes = ShaderEffect.passes(of: spec.passes) ?? []
+        let clock = painter.effectClock(e, starts: spec.animatesArgs || !passes.isEmpty)
+        transitioning = clock?.time.motion(spec.name, e, painter, tween: spec.animatesArgs, scale: c.scale, args: &aimed, passes: &passes) ?? false
         painter.tilts.aim(&aimed, of: e)
         arguments = aimed
-        passes = ShaderEffect.passes(of: e.style.shader) ?? []
-        inputs = program == nil ? [] : painter.portableFills.textures.bind(fields?["textures"] ?? .null, for: e, size: size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter)
-        if effect == .grayscale, passes.isEmpty, arguments.values[0].x <= 0 { return nil }
+        self.passes = passes
+        inputs = program == nil ? [] : painter.portableFills.textures.bind(spec.textures, for: e, size: size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter)
+        if effect == .grayscale, passes.isEmpty, !transitioning, arguments.values[0].x <= 0 { return nil }
         area = c.t.area(bounds)
         let spread = passes.contains { $0.within != nil } ? Double(max(size.width, size.height)) : passes.reduce(0) { $0 + 3 * Double(max($1.radius, $1.radiusY)) }
         reach = ((program?.kind == .color ? 0 : effect.reach(arguments, size)) + spread) * max(c.t.a, c.t.d)
         self.visible = Self.area(area, visible, reach)
-        var starts = [Float](), columns = 0
-        if effect == .mosaic, painter.trusted, let input = fields?["textures"]?.asList?.first?.fields,
-           let values = input["values"]?.asList, let width = input["width"]?.asDouble.flatMap(Int.init(exactly:)),
-           let height = input["height"]?.asDouble.flatMap(Int.init(exactly:)),
-           (1...256).contains(width), (1...256).contains(height), values.count == width * height {
-            starts = values.map { $0.clampedFloat(in: -1e6...1e6) ?? 0 }
-            columns = width
-        }
         let a = arguments.values
-        if effect == .scatter {
-            let most = painter.trusted ? LoomShaderCode.maxAppScatterBlocks : LoomShaderCode.maxScatterBlocks
-            let asked = a[0].z >= 1 && a[0].z.isFinite ? Int(min(a[0].z, Float(most))) : most
-            starts = LoomScatterGrid(width: Double(size.width), height: Double(size.height), block: Double(a[0].x), limit: asked)?.slot ?? []
-        }
-        self.starts = starts
-        self.columns = columns
+        let mosaic = effect == .mosaic ? LoomShaderTextureSpec.mosaicValues(in: spec.textures, trusted: painter.trusted) : nil
+        let scatter = effect == .scatter ? LoomScatterGrid(name: spec.name, width: Double(size.width), height: Double(size.height), block: Double(a[0].x), requestedLimit: a[0].z, trusted: painter.trusted)?.slot : nil
+        starts = mosaic?.starts ?? scatter ?? []
+        columns = mosaic?.columns ?? 0
         let step = Double(a[1].x), life = Double(max(a[5].y, a[5].x > 0 ? a[5].x : 0.5)), speck = Double(max(a[7].y, 0)) * 1.3
         start = effect == .mosaic ? Double(starts.min() ?? 0) : -.infinity
         switch effect {
@@ -189,7 +167,7 @@ struct EffectShade {
             Float(area.left), Float(area.top), Float(area.width), Float(area.height), Float(size.width), Float(size.height),
             starts, starts.count, UInt32(columns)
         )
-        return moving
+        return moving || transitioning
     }
 }
 
@@ -204,17 +182,21 @@ final class EffectClock {
 }
 
 extension Painter {
-    func shownEffectFrames(_ e: Element) -> Int { effectClocks[ObjectIdentifier(e)].flatMap { $0.owner === e ? $0.frames : nil } ?? 0 }
+    func shownEffectFrames(_ e: Element) -> Int { effectClock(e, starts: false)?.frames ?? 0 }
+
+    fileprivate func effectClock(_ e: Element, starts: Bool) -> EffectClock? {
+        let id = ObjectIdentifier(e)
+        if let known = effectClocks[id], known.owner === e { return known }
+        guard starts else { return nil }
+        let clock = EffectClock(e)
+        effectClocks[id] = clock
+        return clock
+    }
 
     fileprivate func effectTime(_ e: Element, running: Bool, start: Double, end: Double) -> (seconds: Double, moving: Bool)? {
-        let id = ObjectIdentifier(e), known = effectClocks[id].flatMap { $0.owner === e ? $0 : nil }
-        guard running || known != nil else { return nil }
-        let clock = known ?? EffectClock(e)
-        effectClocks[id] = clock
+        guard let clock = effectClock(e, starts: running) else { return nil }
         clock.frames += 1
-        let value: Value
-        if case let .record(fields) = e.style.shader { value = fields["clock"] ?? .null } else { value = .null }
-        let moving = clock.time.sample(value, running: running, in: self, start: start, end: end)
+        let moving = clock.time.sample(LoomShaderSpec(e.style.shader).clock, running: running, in: self, start: start, end: end)
         return (clock.time.seconds, moving)
     }
 }

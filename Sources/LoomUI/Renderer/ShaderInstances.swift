@@ -39,13 +39,13 @@ final class ShaderInstances {
     private var springEnd = Double.infinity
     private let motion = LoomInstanceMotion()
 
-    private func instances(_ fields: LoomRecord) -> [LoomShaderInstanceSpec] {
+    private func instances(_ spec: LoomShaderSpec) -> [LoomShaderInstanceSpec] {
         glyphs = nil
         asset = nil
         names.removeAll()
-        let name = own ? nil : fields["value"]?.asString
-        if let textures = fields["textures"] {
-            guard trusted, let inputs = textures.asList, inputs.count <= (own ? 2 : 1) else { return [] }
+        let name = own ? nil : spec.name
+        if spec.textures != .null {
+            guard trusted, let inputs = spec.textures.asList, inputs.count <= (own ? 2 : 1) else { return [] }
             if own {
                 if case let .record(input)? = inputs.first {
                     if input["glyphs"] == nil { asset = Self.asset(input) } else { glyphs = Self.glyphs(input) }
@@ -63,8 +63,7 @@ final class ShaderInstances {
             }
         }
         if name == "atlas", asset == nil, glyphs == nil { return [] }
-        let limit = trusted ? LoomShaderCode.maxAppInstances : LoomShaderCode.maxInstances
-        return LoomShaderInstanceSpec.list(fields["instances"] ?? .null, limit: limit) ?? []
+        return LoomShaderInstanceSpec.list(spec.instances, limit: LoomShaderArguments.instanceLimit(trusted: trusted)) ?? []
     }
 
     static func asset(_ fields: LoomRecord) -> LoomShaderTextureSpec? {
@@ -78,7 +77,7 @@ final class ShaderInstances {
         return atlas
     }
 
-    private func update(_ e: Element, _ fields: LoomRecord, _ painter: Painter) {
+    private func update(_ e: Element, _ spec: LoomShaderSpec, _ painter: Painter) {
         let now = painter.animations.clock(e, at: painter.time + painter.animations.lag)
         let follows = link === e.link && (turn == painter.turn || turn &+ 1 == painter.turn)
         turn = painter.turn
@@ -93,8 +92,8 @@ final class ShaderInstances {
         link = e.link
         stamp = e.styleStamp
         trusted = painter.trusted
-        own = painter.portableFills.instances(fields["value"]?.asString ?? "")
-        let items = instances(fields)
+        own = painter.portableFills.instances(spec.name)
+        let items = instances(spec)
         guard items != targets || reset && motion.isMoving else { return }
         var curve = reset ? nil : painter.animations.curves(e.style).dress
         previous = now
@@ -108,19 +107,20 @@ final class ShaderInstances {
         targets = items
     }
 
-    func draw(_ e: Element, _ fields: LoomRecord, _ painter: Painter, _ c: Canvas, _ bounds: CGRect, _ radii: Radii) -> Bool {
-        update(e, fields, painter)
-        guard !targets.isEmpty, let name = fields["value"]?.asString else { return false }
-        let wanted = fields["passes"] ?? .null
+    func draw(_ e: Element, _ spec: LoomShaderSpec, _ painter: Painter, _ c: Canvas, _ bounds: CGRect, _ radii: Radii) -> Bool {
+        update(e, spec, painter)
+        guard !targets.isEmpty, !spec.name.isEmpty else { return false }
+        let name = spec.name, wanted = spec.passes
         var passes = painter.passes(wanted)
         guard wanted == .null || wanted.asList?.count == passes.count, passes.isEmpty || own && !painter.losesBlend(e, c) else { return false }
-        var arguments = ShaderArguments(fields["args"]?.asList ?? [], painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted))
+        var arguments = ShaderArguments(spec.args, painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted, unlimited: own))
+        let transitioning = clock.motion(name, e, painter, tween: spec.animatesArgs, scale: c.scale, args: &arguments, passes: &passes)
         painter.tilts.aim(&arguments, of: e)
         painter.tilts.aim(&passes, of: e)
         if own || name != "quad" && glyphs?.outline != false {
-            let running = own && !painter.reducesMotion && fields["animated"]?.isTruthy == true
-            let ticking = clock.sample(fields["clock"] ?? .null, running: running, in: painter)
-            let seconds = Float(clock.seconds.truncatingRemainder(dividingBy: 3600))
+            let running = own && !painter.reducesMotion && spec.animated
+            let ticking = clock.sample(spec.clock, running: running, in: painter)
+            let seconds = LoomShaderSpec.seconds(from: clock.seconds, still: spec.still, moving: own && spec.animated || transitioning)
             let host = asset?.asset.flatMap { painter.images.host?($0, bounds.size) }
             if let name = asset?.asset {
                 if let host { painter.recordPicture(host.id, hosted: (name, bounds.size, "fill")) }
@@ -129,14 +129,14 @@ final class ShaderInstances {
             if let next = host?.next { painter.pace(next) }
             let atlas = glyphs.flatMap { painter.portableFills.atlases.atlas($0, scale: CGFloat(c.scale), in: painter) }
             let image = host?.id ?? asset?.asset.flatMap { painter.images.picture($0) }
-            let textures = painter.portableFills.textures, count = fields["textures"]?.asList?.count ?? 0
-            let inputs = own && count > (asset == nil && glyphs == nil ? 0 : 1) ? textures.bind(fields["textures"] ?? .null, for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter) : []
+            let textures = painter.portableFills.textures, count = spec.textures.asList?.count ?? 0
+            let inputs = own && count > (asset == nil && glyphs == nil ? 0 : 1) ? textures.bind(spec.textures, for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter) : []
             let drawn = painter.portableFills.records(name, targets: targets, positions: motion.shown, asset: asset, image: image.map(InstanceImage.init), atlas: atlas, inputs: inputs, passes: passes,
                                                       for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), arguments: arguments,
-                                                      time: seconds, moving: ticking || painter.tilts.movesShader(of: e) || motion.isMoving || host?.next != nil || !inputs.isEmpty && textures.movesPictures, turn: turn)
+                                                      time: seconds, moving: ticking || transitioning || painter.tilts.movesShader(of: e) || motion.isMoving || host?.next != nil || !inputs.isEmpty && textures.movesPictures, turn: turn)
             if let picture = drawn.picture { c.pixels(picture.bgra, width: picture.width, bounds, picture: bounds, radii) }
             else { painter.spoil() }
-            return drawn.waits || ticking || motion.isMoving && !painter.animations.stands(e)
+            return drawn.waits || ticking || transitioning || motion.isMoving && !painter.animations.stands(e)
         }
         let ink = arguments.ink(0) ?? Ink(1, 1, 1)
         let face = glyphs.map { painter.palette.face($0.font) }
@@ -170,6 +170,6 @@ final class ShaderInstances {
                 }
             }
         }
-        return motion.isMoving && !painter.animations.stands(e)
+        return transitioning || motion.isMoving && !painter.animations.stands(e)
     }
 }

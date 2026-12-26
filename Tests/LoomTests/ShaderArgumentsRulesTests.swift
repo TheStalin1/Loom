@@ -52,10 +52,33 @@ final class ShaderArgumentsRulesTests: XCTestCase {
         let to = [SIMD4<Float>(10, 20, 30, 40)]
         XCTAssertEqual(LoomShaderArguments.blend(from, to, 0.5), [SIMD4<Float>(5, 15, 25, 35)])
         var scalars = [Float](repeating: 0, count: 32)
-        LoomShaderArguments.inject(SIMD4(1, 2, 3, 4), at: 1, into: &scalars)
+        XCTAssertTrue(LoomShaderArguments.inject(SIMD4(1, 2, 3, 4), at: 1, into: &scalars))
+        XCTAssertFalse(LoomShaderArguments.inject(SIMD4(1, 2, 3, 4), at: 1, into: &scalars))
         XCTAssertEqual(Array(scalars[4..<8]), [1, 2, 3, 4])
-        LoomShaderArguments.inject(SIMD4(9, 9, 9, 9), at: -1, into: &scalars)
-        LoomShaderArguments.inject(SIMD4(9, 9, 9, 9), at: 8, into: &scalars)
+        XCTAssertEqual(LoomShaderArguments.unpack(scalars)[1], SIMD4(1, 2, 3, 4))
+        XCTAssertEqual(LoomShaderArguments.unpack([]), [])
+        XCTAssertFalse(LoomShaderArguments.inject(SIMD4(9, 9, 9, 9), at: -1, into: &scalars))
+        XCTAssertFalse(LoomShaderArguments.inject(SIMD4(9, 9, 9, 9), at: 8, into: &scalars))
         XCTAssertEqual(Array(scalars[4..<8]), [1, 2, 3, 4])
+    }
+
+    func testSpecScatterPassAndMosaicRules() {
+        let spec = LoomShaderSpec(.record(["value": .string("wave"), "fill": .bool(true), "still": .bool(true), "animatesArgs": .bool(true), "fps": .double(300)]))
+        XCTAssertEqual(spec.name, "wave")
+        XCTAssertTrue(spec.fill && spec.still && spec.animatesArgs)
+        XCTAssertEqual(spec.clampedFps, 240)
+        XCTAssertEqual(LoomShaderSpec(.string("tint")).name, "tint")
+        XCTAssertEqual(LoomShaderSpec.seconds(from: 12.5, still: true, moving: false), 0)
+        XCTAssertEqual(LoomShaderSpec.seconds(from: 3602.5, still: true, moving: true), 2.5)
+        XCTAssertNil(LoomScatterGrid(name: "wave", width: 100, height: 100, block: 2, requestedLimit: 100, trusted: true))
+        XCTAssertEqual(LoomScatterGrid(name: "scatter", width: 100, height: 100, block: 2, requestedLimit: 100, trusted: false)?.count, 100)
+        let blur = LoomShaderPass(name: nil, radius: 0.005, args: [], scale: 1), shader = LoomShaderPass(name: "swap", radius: 0, args: Array(repeating: 0, count: 32), scale: 1)
+        XCTAssertFalse(blur.isVisibleBlur(scale: 1))
+        XCTAssertTrue(shader.isVisibleBlur(scale: 1))
+        XCTAssertTrue(LoomShaderPass.sameShape([blur, shader], [LoomShaderPass(name: nil, radius: 4, args: [], scale: 1), shader]))
+        let wide = Value.list([.record(["values": .list(Array(repeating: .double(0.5), count: 300)), "width": .int(300), "height": .int(1)])])
+        XCTAssertEqual(LoomShaderTextureSpec.mosaicValues(in: wide, trusted: true)?.columns, 300)
+        XCTAssertNil(LoomShaderTextureSpec.mosaicValues(in: wide, trusted: false))
+        XCTAssertNil(LoomShaderTextureSpec.mosaicValues(in: .list([.record(["values": .list([.string("bad")]), "width": .int(1), "height": .int(1)])]), trusted: true))
     }
 }

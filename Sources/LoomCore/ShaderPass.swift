@@ -115,9 +115,17 @@ public struct LoomShaderPass: Hashable {
         return changed
     }
 
+    public func isVisibleBlur(scale: Float) -> Bool {
+        name != nil || max(radius, radiusY) * scale > 0.01
+    }
+
     public func sameShape(_ other: LoomShaderPass) -> Bool {
         name == other.name && scale == other.scale && scaleY == other.scaleY && extendsEdges == other.extendsEdges && linearLight == other.linearLight
             && (within == nil) == (other.within == nil) && args.count == other.args.count
+    }
+
+    public static func sameShape(_ a: [LoomShaderPass], _ b: [LoomShaderPass]) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy { $0.sameShape($1) }
     }
 
     public static func mix(_ a: [LoomShaderPass], _ b: [LoomShaderPass], _ t: Float) -> [LoomShaderPass] {

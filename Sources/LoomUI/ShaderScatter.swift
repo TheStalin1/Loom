@@ -4,10 +4,8 @@ import LoomCoreAnimationCA
 
 enum LoomScatterDraw {
     static func grid(_ name: String, size: CGSize, args: [Float], trusted: Bool) -> LoomScatterGrid? {
-        guard LoomShaderCode.scattered.contains(name), args.count > 2 else { return nil }
-        let most = trusted ? LoomShaderCode.maxAppScatterBlocks : LoomShaderCode.maxScatterBlocks
-        let asked = args[2] >= 1 && args[2].isFinite ? Int(min(args[2], Float(most))) : most
-        return LoomScatterGrid(width: Double(size.width), height: Double(size.height), block: Double(args[0]), limit: asked)
+        guard args.count > 2 else { return nil }
+        return LoomScatterGrid(name: name, width: Double(size.width), height: Double(size.height), block: Double(args[0]), requestedLimit: args[2], trusted: trusted)
     }
 
     static func draw(_ encoder: MTLRenderCommandEncoder, grid: LoomScatterGrid?, uniforms: [Float], content: MTLTexture?) {

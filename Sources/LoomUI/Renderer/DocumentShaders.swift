@@ -59,7 +59,7 @@ final class DocumentShader {
 }
 
 final class DocumentShaders {
-    private let infos: [String: LoomShaderInfo]
+    let infos: [String: LoomShaderInfo]
     private var known: [String: DocumentShader?] = [:]
 
     init(_ document: Document) {

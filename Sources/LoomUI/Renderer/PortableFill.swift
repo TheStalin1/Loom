@@ -88,11 +88,7 @@ final class PortableFills {
 
     init(_ document: Document) {
         shaders = DocumentShaders(document)
-        var programs: [String: LoomShaderProgram] = [:]
-        for info in LoomShaderCode.shaders(in: document.meta) {
-            if let program = LoomShaderCode.program(info), [.fill, .instance, .place].contains(program.kind) { programs[info.name] = program }
-        }
-        self.programs = programs
+        programs = shaders.infos.compactMapValues { LoomShaderCode.program($0).flatMap { [.fill, .instance, .place].contains($0.kind) ? $0 : nil } }
     }
 
     func draws(_ name: String) -> Bool { programs[name]?.kind == .fill }
@@ -108,13 +104,18 @@ final class PortableFills {
         return made
     }
 
+    private func hold(_ e: Element, turn: Int) -> Shown {
+        let id = ObjectIdentifier(e), held = shown[id] ?? Shown()
+        shown[id] = held
+        held.turn = turn
+        return held
+    }
+
     func picture(_ name: String, for e: Element, size: CGSize, magnitude: Double, arguments: ShaderArguments, inputs: [BoundInput] = [], time: Float, moving: Bool, turn: Int) -> (bgra: [UInt8], width: Int)? {
         guard let shader = shaders[name], shader.kind == .fill, size.width > 0, size.height > 0 else { return nil }
         let work = moving ? max(Self.movingWork - spent, Self.leastWork) : Self.stillWork
         let (width, height) = Self.sides(size, magnitude, moving, cost: shader.cost, work: work)
-        let id = ObjectIdentifier(e), held = shown[id] ?? Shown()
-        shown[id] = held
-        held.turn = turn
+        let held = hold(e, turn: turn)
         held.chain = nil
         let key = Key(width: width, height: height, size: size, arguments: arguments.values, time: time, inputs: inputs)
         if held.key == key { return (held.bgra, width) }
@@ -126,9 +127,10 @@ final class PortableFills {
         return (made.bgra, width)
     }
 
-    private static func sides(_ size: CGSize, _ magnitude: Double, _ moving: Bool, cost: Double, work: Double) -> (Int, Int) {
+    private static func sides(_ size: CGSize, _ magnitude: Double, _ moving: Bool, cost: Double = 0, work: Double = .infinity, limit: Double? = nil) -> (Int, Int) {
         let wanted = max(Double(size.width), Double(size.height)) * magnitude, area = Double(size.width) * Double(size.height) * magnitude * magnitude
-        let fit = min(1, (moving ? movingSide : stillSide) / max(1, wanted), (work / max(1, cost * area)).squareRoot())
+        let cap = limit ?? (moving ? movingSide : stillSide)
+        let fit = min(1, cap / max(1, wanted), (work / max(1, cost * area)).squareRoot())
         func side(_ length: CGFloat) -> Int { max(1, Int((Double(length) * magnitude * fit).rounded())) }
         return (side(size.width), side(size.height))
     }
@@ -144,10 +146,7 @@ final class PortableFills {
             movers += 1
             return min(Self.movingWork, Self.chainWork / Double(max(movers, lastMovers)))
         }
-        let whole = sides(moving ? share() : Self.mostChainWork)
-        let id = ObjectIdentifier(e), held = shown[id] ?? Shown()
-        shown[id] = held
-        held.turn = turn
+        let whole = sides(moving ? share() : Self.mostChainWork), held = hold(e, turn: turn)
         let key = Key(width: whole.0, height: whole.1, size: size, arguments: arguments.values, time: time, name: name, inputs: inputs, passes: passes)
         if held.key != key {
             let since = moving ? .infinity : now - held.changed
@@ -175,12 +174,8 @@ final class PortableFills {
 
     func placed(_ name: String, place: String, count: Int, for e: Element, size: CGSize, magnitude: Double, arguments: ShaderArguments, time: Float, moving: Bool, turn: Int) -> (bgra: [UInt8], width: Int)? {
         guard let fragment = machine(name), let placer = machine(place), size.width > 0, size.height > 0 else { return nil }
-        let wanted = max(Double(size.width), Double(size.height)) * magnitude
-        let fit = min(1, (moving ? Self.placedMovingSide : Self.placedStillSide) / max(1, wanted))
-        let width = max(1, Int((Double(size.width) * magnitude * fit).rounded())), height = max(1, Int((Double(size.height) * magnitude * fit).rounded()))
-        let id = ObjectIdentifier(e), held = shown[id] ?? Shown()
-        shown[id] = held
-        held.turn = turn
+        let (width, height) = Self.sides(size, magnitude, moving, limit: moving ? Self.placedMovingSide : Self.placedStillSide)
+        let held = hold(e, turn: turn)
         let key = Key(width: width, height: height, size: size, arguments: arguments.values, time: time, place: place, count: count)
         if held.key == key { return (held.bgra, width) }
         var color = [SIMD4<Float>](repeating: .zero, count: width * height)
@@ -222,9 +217,7 @@ final class PortableFills {
         var fit = min(magnitude, (atlas == nil ? Self.recordSide : Self.glyphSide) / max(Double(size.width), Double(size.height)))
         func side(_ length: CGFloat) -> Int { max(1, Int((Double(length) * fit).rounded())) }
         var width = side(size.width), height = side(size.height)
-        let id = ObjectIdentifier(e), held = shown[id] ?? Shown()
-        shown[id] = held
-        held.turn = turn
+        let held = hold(e, turn: turn)
         var key = Key(width: width, height: height, size: size, arguments: arguments.values, time: time, records: e.styleStamp, shader: name, image: image, atlas: atlas)
         (key.inputs, key.passes) = (inputs, passes)
         if !moving, held.key == key { return (held.bgra.isEmpty ? nil : (held.bgra, held.bgra.count / 4 / held.rows), false) }

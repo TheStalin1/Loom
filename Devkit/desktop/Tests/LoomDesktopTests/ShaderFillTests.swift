@@ -530,4 +530,27 @@ final class ShaderFillTests: XCTestCase {
             XCTAssertFalse(rendered.rgb(40, 58) == (216, 220, 227), fill)
         }
     }
+
+    func testCustomFillTweensArgsAndFreezesStillTime() throws {
+        let code = "shader custom \"\"\"\nLOOM_FILL(custom) { return half4(half(clamp(u.args[0].x, 0.0, 1.0)), half(clamp(u.time, 0.0, 1.0)), 0.0h, 1.0h); }\n\"\"\"\nshader keep \"\"\"\nLOOM_COLOR_EFFECT(keep) { return color; }\n\"\"\""
+        for passes in ["[]", "[[\"shader\": \"keep\"]]"] {
+            func view(_ k: Double) throws -> Stage {
+                try Stage("\(code)\nstate k = \(k)\nstate moving = false\nstate frozen = false\nMetalView(\"custom\", k, animated: moving, still: frozen, animatesArgs: true, passes: \(passes)).frame(width: 40, height: 40).animation(duration: 1, curve: \"linear\")")
+            }
+            let stage = try view(0)
+            XCTAssertNil(stage.nextFrame(at: 0))
+            stage.set("k", 1)
+            XCTAssertNotNil(stage.nextFrame(at: 1), passes)
+            XCTAssertEqual(try capture(stage, at: 1.5), try capture(view(0.5), at: 0), passes)
+            XCTAssertNil(stage.nextFrame(at: 2.1), passes)
+            stage.set("moving", true)
+            XCTAssertTrue(stage.nextFrame(at: 3) != nil && stage.nextFrame(at: 3.5) != nil, passes)
+            let moved = try capture(stage, at: 3.5)
+            stage.set("moving", false); stage.set("frozen", true)
+            XCTAssertNil(stage.nextFrame(at: 4), passes)
+            let frozen = try capture(stage, at: 4)
+            XCTAssertEqual(frozen, try capture(view(1), at: 0), passes)
+            XCTAssertNotEqual(moved, frozen, passes)
+        }
+    }
 }

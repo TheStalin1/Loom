@@ -578,23 +578,28 @@ enum LoomShaderChain {
         [Float(size.width), Float(size.height), time, Float(scale)] + args + [Float(contentScale), Float(sourceScale), Float(target.width), Float(target.height)]
     }
 
-    static func draw(_ buffer: MTLCommandBuffer, _ pipeline: MTLRenderPipelineState, into target: MTLTexture, uniforms: [Float], content: MTLTexture?, source: MTLTexture?, inputs: [LoomShaderTexture?], blur: [Float]? = nil, grid: LoomScatterGrid? = nil) -> Bool {
+    private static func bindInputs(_ encoder: MTLRenderCommandEncoder, _ inputs: [LoomShaderTexture?], source: MTLTexture? = nil) {
         let shaders = LoomShaders.shared
-        let pass = MTLRenderPassDescriptor(clearing: target)
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
-        var values = uniforms
-        encoder.setRenderPipelineState(pipeline)
-        encoder.setFragmentBytes(&values, length: values.count * MemoryLayout<Float>.size, index: 0)
-        if var blur {
-            encoder.setFragmentBytes(&blur, length: blur.count * MemoryLayout<Float>.size, index: 1)
-        }
-        encoder.setFragmentTexture(content ?? shaders.placeholder, index: 0)
         for index in 0..<2 {
             let input = index < inputs.count ? inputs[index] : nil
             encoder.setFragmentTexture(input?.texture ?? shaders.placeholder, index: 1 + index)
             encoder.setFragmentSamplerState(input?.sampler ?? shaders.defaultSampler, index: index)
         }
         encoder.setFragmentTexture(source ?? shaders.placeholder, index: 3)
+    }
+
+    static func draw(_ buffer: MTLCommandBuffer, _ pipeline: MTLRenderPipelineState, into target: MTLTexture, uniforms: [Float], content: MTLTexture?, source: MTLTexture?, inputs: [LoomShaderTexture?], blur: [Float]? = nil, viewport: (width: Int, height: Int)? = nil, grid: LoomScatterGrid? = nil) -> Bool {
+        let pass = MTLRenderPassDescriptor(clearing: target)
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        if let viewport, viewport.width < target.width || viewport.height < target.height {
+            encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(viewport.width), height: Double(viewport.height), znear: 0, zfar: 1))
+        }
+        var values = uniforms
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentBytes(&values, length: values.count * MemoryLayout<Float>.size, index: 0)
+        if var blur { encoder.setFragmentBytes(&blur, length: blur.count * MemoryLayout<Float>.size, index: 1) }
+        encoder.setFragmentTexture(content ?? LoomShaders.shared.placeholder, index: 0)
+        bindInputs(encoder, inputs, source: source)
         LoomScatterDraw.draw(encoder, grid: grid, uniforms: values, content: content)
         encoder.endEncoding()
         return true
@@ -680,18 +685,12 @@ enum LoomShaderChain {
     }
 
     static func encodeInstances(_ encoder: MTLRenderCommandEncoder, _ pipeline: MTLRenderPipelineState, uniforms: [Float], instances: MTLBuffer, count: Int, inputs: [LoomShaderTexture?]) {
-        let shaders = LoomShaders.shared
         var values = uniforms
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&values, length: values.count * MemoryLayout<Float>.size, index: 0)
         encoder.setVertexBuffer(instances, offset: 0, index: 1)
         encoder.setFragmentBytes(&values, length: values.count * MemoryLayout<Float>.size, index: 0)
-        for index in 0..<2 {
-            let input = index < inputs.count ? inputs[index] : nil
-            encoder.setFragmentTexture(input?.texture ?? shaders.placeholder, index: 1 + index)
-            encoder.setFragmentSamplerState(input?.sampler ?? shaders.defaultSampler, index: index)
-        }
-        encoder.setFragmentTexture(shaders.placeholder, index: 3)
+        bindInputs(encoder, inputs)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
     }
 }

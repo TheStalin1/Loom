@@ -22,7 +22,7 @@ struct ShaderStep {
 
     init(_ pass: LoomShaderPass, _ shaders: DocumentShaders) {
         shader = pass.name.flatMap { shaders[$0] }
-        arguments = stride(from: 0, to: pass.args.count - 3, by: 4).map { SIMD4(pass.args[$0], pass.args[$0 + 1], pass.args[$0 + 2], pass.args[$0 + 3]) }
+        arguments = LoomShaderArguments.unpack(pass.args)
         blur = pass.name == nil ? pass : nil
         scale = (pass.scale, pass.scaleY)
         work = shader?.cost ?? Self.blurWork
