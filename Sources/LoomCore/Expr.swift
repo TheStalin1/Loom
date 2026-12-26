@@ -783,14 +783,6 @@ enum ListMembership {
     #endif
 }
 
-protocol IntegerResult {
-    static var null: Self { get }
-    static func int(_ value: Int) -> Self
-    static func bool(_ value: Bool) -> Self
-}
-
-extension Value: IntegerResult {}
-
 public enum VM {
     public static let stackLimit = 256
     public static let stepLimit = 100_000
@@ -1603,7 +1595,7 @@ public enum VM {
     @inline(__always)
     static func binary(_ op: BinaryOp, _ a: Value, _ b: Value) -> Value {
         switch (a, b) {
-        case let (.int(x), .int(y)): if let r: Value = integers(op, x, y) { return r }
+        case let (.int(x), .int(y)): if let r = integers(op, x, y) { return r }
         case let (.double(x), .double(y)): if let r = doubles(op, x, y) { return r }
         case let (.int(x), .double(y)):
             if let r = mixedComparison(op, x, y, integerFirst: true) ?? doubles(op, Double(x), y) { return r }
@@ -1645,7 +1637,7 @@ public enum VM {
     }
 
     @inline(__always)
-    static func integers<Result: IntegerResult>(_ op: BinaryOp, _ x: Int, _ y: Int) -> Result? {
+    static func integers(_ op: BinaryOp, _ x: Int, _ y: Int) -> Value? {
         switch op {
         case .add:
             let (r, o) = x.addingReportingOverflow(y)

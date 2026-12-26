@@ -939,7 +939,7 @@ final class Kernel {
                 let k = s[Int(i.b)]
                 let n = Int(i.a)
                 if k.tag == KS.tInt, k.i >= 0, k.i < l[n].count {
-                    guard let x = KMath.scalar(l[n][k.i]) else { return false }
+                    guard let x = KS(l[n][k.i]) else { return false }
                     s[d] = x
                 } else {
                     guard let x = KS(VM.subscriptValue(.list(l[n]), k.value)) else { return false }
@@ -1767,28 +1767,10 @@ enum KMath {
             let c = cache
             if UInt32(truncatingIfNeeded: c >> 32) == r.shape.id {
                 let i = Int(UInt32(truncatingIfNeeded: c))
-                guard i < r.values.count else { return .null }
-                switch r.values[i] {
-                case let .double(y): return .double(y)
-                case let .int(y): return .int(y)
-                case let .bool(y): return .bool(y)
-                case .null: return .null
-                default: return nil
-                }
+                return i < r.values.count ? KS(r.values[i]) : .null
             }
         }
         return KS(fieldMiss(x, &cache, names, n))
-    }
-
-    @inline(__always)
-    static func scalar(_ x: Value) -> KS? {
-        switch x {
-        case let .double(y): return .double(y)
-        case let .int(y): return .int(y)
-        case let .bool(y): return .bool(y)
-        case .null: return .null
-        default: return nil
-        }
     }
 
     @inline(never)
@@ -1940,6 +1922,26 @@ enum KMath {
             return a.tag == KS.tInt ? Int(exactly: b.d) == a.i : Int(exactly: a.d) == b.i
         }
         return slowEqual(a, b)
+    }
+
+    @inline(__always)
+    static func binary(_ op: BinaryOp, _ a: KS, _ b: KS) -> KS {
+        switch op {
+        case .add: return add(a, b)
+        case .sub: return sub(a, b)
+        case .mul: return mul(a, b)
+        case .div: return div(a, b)
+        case .mod: return mod(a, b)
+        case .lt: return lt(a, b)
+        case .le: return le(a, b)
+        case .gt: return gt(a, b)
+        case .ge: return ge(a, b)
+        case .eq: return .bool(equal(a, b))
+        case .ne: return .bool(!equal(a, b))
+        case .and: return a.isTruthy ? b : a
+        case .or: return a.isTruthy ? a : b
+        case .coalesce: return a.tag == KS.tNull ? b : a
+        }
     }
 
     @inline(never)
