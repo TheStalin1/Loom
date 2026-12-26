@@ -707,7 +707,7 @@ Run `/usr/bin/python3 Tests/power/linux.py swift test --filter PowerTests` in th
 
 logind holds the sleep back until the observers of `willSleep` have run, for at most its `InhibitDelayMaxSec`. Without a session bus at start the installed workspace stays in place, and the host reports none of these events. If a service or the system bus is missing, only its own events are missing. A service that starts later or restarts is read again. A missing system bus, or a bus that is lost later, is tried again after 250 ms and then less often, down to once in 30 seconds.
 
-Run `/usr/bin/python3 Tests/session/linux.py swift test --filter SessionTests` in this folder for two private buses with simulated services. It needs `dbus-daemon`, `gdbus`, `python3-dbus` and `python3-gi`.
+Run `/usr/bin/python3 Tests/session/linux.py swift test --filter SessionTests` in this folder for two private buses with simulated services. It needs `dbus-daemon`, `gdbus`, `python3-dbus` and `python3-gi`. Run `/usr/bin/python3 Tests/session/linux.py --check-delays` for the fixture's delay-token descriptor check without a bus or the app.
 
 ## Linux sounds
 

@@ -118,7 +118,14 @@ class Controller(dbus.service.Object):
             self.services[MUTTER][1].report("PowerSaveMode")
         elif name != "delays":
             raise ValueError(name)
-        return sum(not select.select([reader], [], [], 0)[0] for reader in delays)
+        poller = select.poll()
+        for reader in delays:
+            poller.register(reader, select.POLLIN)
+        closed = {reader for reader, _ in poller.poll(0)}
+        for reader in closed:
+            os.close(reader)
+        delays[:] = [reader for reader in delays if reader not in closed]
+        return len(delays)
 
 
 def address(name):
@@ -140,11 +147,47 @@ def finished(pid, status):
     loop.quit()
 
 
+def check_delays():
+    from types import SimpleNamespace
+
+    controller = SimpleNamespace(services={})
+
+    def token():
+        return Manager.Inhibit(None, "sleep", "verification", "checker", "delay").take()
+
+    def expect(actual, expected):
+        if actual != expected:
+            raise AssertionError(f"expected {expected}, found {actual}")
+
+    def count():
+        return Controller.Set(controller, "delays", True)
+
+    before = len(os.listdir("/proc/self/fd"))
+    held = token()
+    try:
+        expect(count(), 1)
+        for _ in range(1100):
+            transient = token()
+            try:
+                expect(count(), 2)
+            finally:
+                os.close(transient)
+            expect(count(), 1)
+        expect(len(delays), 1)
+    finally:
+        os.close(held)
+    expect((count(), len(delays), len(os.listdir("/proc/self/fd"))), (0, 0, before))
+    print(f"1100 closed delay tokens, held-token counts preserved, open descriptors back to {before}")
+
+
 DBusGMainLoop(set_as_default=True)
 session = {"Active": True, "LockedHint": False}
 displays = {"PowerSaveMode": dbus.Int32(0)}
 values = {"ScreenSaver": False}
 delays = []
+if sys.argv[1:] == ["--check-delays"]:
+    check_delays()
+    sys.exit(0)
 with tempfile.TemporaryDirectory() as folder:
     buses = {"session": daemon("session")}
     try:
