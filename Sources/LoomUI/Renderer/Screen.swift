@@ -182,7 +182,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var busySpeech = BusySpeech()
     private let loadMore = LoomLoadMoreTracker()
     private var unrevealed: Element?
-    private(set) weak var focused: Element? { didSet { if let focused { hostFocus?(focused) } } }
+    public private(set) weak var focused: Element? { didSet { if let focused { hostFocus?(focused) } } }
     private weak var spoken: Element?
     public func speak(_ element: Element?) { spoken = element }
     var wantedFocus: (id: String?, selectAll: Bool)?
@@ -2860,14 +2860,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return true
     }
 
-    func fieldIsVisible(_ e: Element?, forTab: Bool = false) -> Bool {
+    func fieldIsVisible(_ e: Element?) -> Bool {
         guard let e else { return false }
-        return LoomFocusTraversal.isVisible(e, in: runtime, forTab: forTab)
+        return LoomFocusTraversal.isVisible(e, in: runtime, forTab: false)
     }
 
-    private func forEachVisibleField(forTab: Bool = false, pickers: Bool = false, _ body: (Element) -> Void) {
+    private func forEachVisibleField(pickers: Bool = false, _ body: (Element) -> Void) {
         func visit(_ e: Element) {
-            if Field.takes(e) || (forTab || pickers) && e.kind == .timePicker, fieldIsVisible(e, forTab: forTab) { body(e) }
+            if Field.takes(e) || pickers && e.kind == .timePicker, fieldIsVisible(e) { body(e) }
         }
         visit(runtime.root)
         runtime.root.forEachDescendant(visit)
@@ -2875,16 +2875,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private static let tabKinds = Field.kinds.union([.timePicker])
 
-    private var fieldCount: Int {
-        var count = 0
-        forEachVisibleField(forTab: true) { if !$0.style.disabled { count += 1 } }
-        return count
-    }
-
     var hasMultipleFields: Bool {
-        if fieldCount > 1 { return true }
+        if tabStops(keeping: nil, fieldsOnly: true).count > 1 { return true }
         session.realizeAllRows(containing: Self.tabKinds)
-        return fieldCount > 1
+        return tabStops(keeping: nil, fieldsOnly: true).count > 1
     }
 
     private func spot(_ e: Element, _ field: Field, _ p: CGPoint) -> FieldSpot {
@@ -3786,12 +3780,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func tab(back: Bool, fieldsOnly: Bool = false) {
         session.realizeAllRows(containing: Self.tabKinds)
         let current = painter.field?.element ?? painter.timeEntry?.element ?? focused
-        var stops: [Element] = []
-        if fieldsOnly {
-            forEachVisibleField(forTab: true) { if !$0.style.disabled || $0 === current { stops.append($0) } }
-        } else {
-            stops = tabStops(keeping: current)
-        }
+        let stops = tabStops(keeping: current, fieldsOnly: fieldsOnly)
         if !fieldsOnly, let current, let at = stops.firstIndex(where: { $0 === current }), at == (back ? 0 : stops.count - 1),
            sequence(first: self, next: \.parent).contains { $0.handsOverFocus?(self, back) == true } { return }
         guard let next = LoomFocusTraversal.next(in: stops, after: current, forward: !back) else { return }

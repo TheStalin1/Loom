@@ -3725,6 +3725,23 @@ final class DesktopStageTests: XCTestCase {
         monitor.cancel()
     }
 
+    func testALetterTypedAtAControlGoesToTheNextFieldThatTakesText() throws {
+        let view = try fieldView("""
+        VStack(spacing: 0) {
+            TextField("Name").id("field"); Button("Photo") { }.id("photo")
+            TextField("Hidden").hidden(true).id("hidden"); TextField("Off").disabled(true).id("off")
+            TextField("About").id("about"); Button("Done") { }.id("done")
+        }
+        """)
+        window.router.setResponder(with: view, priority: .low) { [weak view] in view?.firstTextInputResponder() }
+        for (control, field) in [("photo", "about"), ("done", "field")] {
+            try press("tab")
+            XCTAssertEqual(view.focused?.style.id, control)
+            typeText(0, session: 0, text: "n")
+            XCTAssertEqual([view.focusedFieldId, stage.screen.fieldWithKeyboard?.edit.text], [field, "n"])
+        }
+    }
+
     func testAHostGivesItsViewTooltipsWhileItKeepsThem() throws {
         let view = try shownView("Rect()", CGRect(x: 0, y: 0, width: 80, height: 80))
         let surface = try XCTUnwrap(view.surface as? Screen)

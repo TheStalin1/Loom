@@ -7,7 +7,7 @@ public enum LoomFocusTraversal {
     public static func order(in runtime: LoomRuntime, keeping kept: Element?, isInteractive: (Element) -> Bool) -> [Element] {
         var out: [Element] = []
         func visit(_ e: Element, silent: Bool) {
-            if e.style.hidden { return }
+            if e.style.hidden || e.style.skipsTab { return }
             let field = e.kind == .textField || e.kind.isFieldInput
             let silent = silent || e.style.accessibilityRole == "none"
             if e === kept || !e.style.disabled && (field || !silent && isInteractive(e)) {
@@ -23,19 +23,15 @@ public enum LoomFocusTraversal {
             }
         }
         visit(runtime.root, silent: false)
-        return runtime.hasTabOptOuts ? out.filter { !skipsTab($0) } : out
+        return out
+    }
+
+    public static func fields(after control: Element?, in runtime: LoomRuntime) -> ArraySlice<Element> {
+        guard let control, !LoomInputLookup.isInput(control) else { return [] }
+        return order(in: runtime, keeping: control) { _ in false }.drop { $0 !== control }.dropFirst()
     }
 
     private static func rowIndex(_ row: Element) -> Int { row.locals.last?.asInt ?? 0 }
-
-    private static func skipsTab(_ e: Element) -> Bool {
-        var current: Element? = e
-        while let x = current {
-            if x.style.skipsTab { return true }
-            current = x.parent
-        }
-        return false
-    }
 
     private static func selectedChild(of element: Element) -> Element? {
         if element.kind == .fits { return element.chosenAlternative }
@@ -108,10 +104,7 @@ public enum LoomFocusTraversal {
                                    matches: (Element) -> Bool = { $0.kind == .scroll && $0.maxScrollOffset > 0 }) -> Element? {
         guard isVisible(root) else { return nil }
         if matches(root) { return root }
-        if root.isPager {
-            let pages = root.layoutChildren
-            return pages.indices.contains(root.selectedPage) ? firstScroll(in: pages[root.selectedPage], isVisible: isVisible, matches: matches) : nil
-        }
+        if root.isPager { return selectedChild(of: root).flatMap { firstScroll(in: $0, isVisible: isVisible, matches: matches) } }
         for child in root.children {
             if let found = firstScroll(in: child, isVisible: isVisible, matches: matches) { return found }
         }

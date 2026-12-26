@@ -98,13 +98,15 @@ final class TextInputResponderTests: XCTestCase {
         let doc = try LoomCompiler.compile("""
         state a = ""
         state b = ""
-        VStack { Text("x"); TextField("first", text: $a); TextField("second", text: $b) }
+        VStack { Text("x"); TextField("first", text: $a); Button("Between") {}.id("between"); TextField("second", text: $b) }
         """)
         let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         view.updateNow()
         let field = view.firstTextInputResponder() as? NSTextField
         XCTAssertNotNil(field)
         XCTAssertEqual(field?.placeholderAttributedString?.string, "first")
+        view.focus(view.element(id: "between"))
+        XCTAssertEqual((view.firstTextInputResponder() as? NSTextField)?.placeholderAttributedString?.string, "second")
     }
 
     func testAutofocusAndTabSkipDisabledTextInputs() throws {

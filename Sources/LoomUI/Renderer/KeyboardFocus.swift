@@ -9,8 +9,8 @@ enum KeyboardFocus {
 }
 
 extension Screen {
-    func tabStops(keeping current: Element?) -> [Element] {
-        LoomFocusTraversal.order(in: runtime, keeping: current, isInteractive: KeyboardFocus.stops).filter { $0 === current || KeyboardFocus.stops(at: $0) }
+    func tabStops(keeping current: Element?, fieldsOnly: Bool = false) -> [Element] {
+        LoomFocusTraversal.order(in: runtime, keeping: current) { !fieldsOnly && KeyboardFocus.stops(at: $0) }.filter { $0 === current || KeyboardFocus.stops(at: $0) }
     }
 
     var focusRing: (frame: CGRect, radius: CGFloat)? {

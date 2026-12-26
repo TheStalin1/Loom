@@ -1294,7 +1294,6 @@ public final class LoomRuntime {
     public private(set) var changeCount = 0
     public private(set) var childGeneration = 0
     public private(set) var hasBeenBusy: Bool
-    public let hasTabOptOuts: Bool
     public let hasAdjustables: Bool
     private var scrollTargetBranches = Set<Int32>()
     package private(set) var hierarchyGeneration = 0
@@ -3188,7 +3187,6 @@ public final class LoomRuntime {
         self.hasBeenBusy = scan.hasConstantBusy
         self.hasTransitions = scan.hasTransitions
         self.hasOpacity = scan.hasOpacity
-        self.hasTabOptOuts = scan.hasTabOptOuts
         self.hasAdjustables = scan.hasAdjustables
         self.environment = environment
         self.imageSizes = imageSizes

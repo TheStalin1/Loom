@@ -156,7 +156,8 @@ public extension LoomView {
 
     func firstTextInputResponder() -> LoomPlatformResponder? {
         guard !skipsTextInputLookup, hasTextInput else { return nil }
-        return LoomInputLookup.first(in: runtime.root, open: fallbackTextInputResponder)
+        let next = LoomFocusTraversal.fields(after: focused, in: runtime).lazy.compactMap(fallbackTextInputResponder).first
+        return next ?? LoomInputLookup.first(in: runtime.root, open: fallbackTextInputResponder)
     }
 
     func setInteractionHidden(_ hidden: Bool, id: String) {

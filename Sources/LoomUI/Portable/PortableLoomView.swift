@@ -115,6 +115,7 @@ public protocol LoomViewSurface: AnyObject {
     func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)?
     func pulse(_ element: Element, since: TimeInterval)
     func lightUp(_ light: LoomRevealLight)
+    var focused: Element? { get }
 }
 
 public struct LoomSwipeWheelRules {
@@ -182,6 +183,7 @@ public struct LoomSurfaceTextRules {
 }
 
 public extension LoomViewSurface {
+    var focused: Element? { nil }
     var fieldSelection: Range<Int>? {
         get { nil }
         set {}
@@ -1227,6 +1229,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         return host.hostView
     }
 
+    var focused: Element? { surface.focused }
     var skipsTextInputLookup: Bool { false }
     func flushForTextInputLookup() { updateIfPending() }
     func directTextInputResponder(for element: Element) -> LoomFocusTarget? { slots?.focusTarget(of: element) }
