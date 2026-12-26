@@ -1,3 +1,4 @@
+import os
 import pathlib
 import runpy
 import subprocess
@@ -75,6 +76,62 @@ class SyncFixturesTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertTrue(link.is_symlink())
                     self.assertFalse((root / "fixtures").exists())
+
+    def test_sync_rejects_linked_output_destinations_before_writing(self):
+        for kind in ("file-link", "parent-link", "hard-link", "assets-link",
+                     "strings-link", "strings-hard-link", "directory-target"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as folder:
+                root = pathlib.Path(folder)
+                source = root / "checkout" / "screens"
+                source.mkdir(parents=True)
+                for name in ("first", "second"):
+                    (source / f"{name}.loom").write_text(f'Text("{name}")', encoding="utf-8")
+                output, outside = root / "out", root / "outside"
+                output.mkdir()
+                outside.mkdir()
+                draft = outside / "first.loom"
+                original = 'Text("Unrelated draft")'
+                draft.write_text(original, encoding="utf-8")
+                fixtures, assets = output / "fixtures", output / "assets"
+                try:
+                    if kind == "parent-link":
+                        fixtures.symlink_to(outside, target_is_directory=True)
+                    else:
+                        fixtures.mkdir()
+                        if kind == "file-link":
+                            (fixtures / "first.loom").symlink_to(draft)
+                        elif kind == "hard-link":
+                            os.link(draft, fixtures / "first.loom")
+                        elif kind == "assets-link":
+                            (outside / "prelude").mkdir()
+                            draft = outside / "prelude" / "keep.loom"
+                            draft.write_text(original, encoding="utf-8")
+                            assets.symlink_to(outside, target_is_directory=True)
+                        elif kind in ("strings-link", "strings-hard-link"):
+                            assets.mkdir()
+                            strings = assets / "Localizable.strings"
+                            if kind == "strings-link":
+                                strings.symlink_to(draft)
+                            else:
+                                os.link(draft, strings)
+                        elif kind == "directory-target":
+                            (fixtures / "first.loom").mkdir()
+                except (NotImplementedError, PermissionError) as error:
+                    self.skipTest(str(error))
+                except OSError as error:
+                    if getattr(error, "winerror", None) != 1314:
+                        raise
+                    self.skipTest(str(error))
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPT), str(source.parent), str(output),
+                     "first=screens", "second=screens"],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("fixture output", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(draft.read_text(encoding="utf-8"), original)
+                self.assertFalse((fixtures / "second.loom").exists())
 
     def test_nested_screens_keep_their_own_mocks(self):
         files = {

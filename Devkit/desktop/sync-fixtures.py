@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import colorsys, json, math, pathlib, re, shutil, struct, sys, zlib
+import colorsys, json, math, pathlib, re, shutil, stat, struct, sys, zlib
 from posixpath import normpath
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -284,6 +284,25 @@ def png(path, width, height, pixel):
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
 
 
+def check_output(root, target, directory=False):
+    current = root
+    parts = target.relative_to(root).parts
+    for index, part in enumerate(parts):
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            return
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError(f"Cannot write fixture output through a link: {current}")
+        leaf = index == len(parts) - 1 and not directory
+        if leaf:
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                raise ValueError(f"Cannot replace linked or non-regular fixture output: {current}")
+        elif not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"Cannot create fixture output in a non-directory: {current}")
+
+
 def fresh(folder):
     if folder.exists():
         shutil.rmtree(folder)
@@ -313,14 +332,18 @@ def main():
     assets = output / "assets"
     folders = {name: assets / name for name in ("prelude", "theme", "icons", "media")}
     replacing = {folder.resolve() for folder in folders.values() if not folder.is_symlink()}
+    fixtures = output / "fixtures"
     try:
         screens = closure(root, custom or SCREENS, replacing)
+        for folder in (fixtures, *folders.values()):
+            check_output(output, folder, directory=True)
+        for file in (*(fixtures / name for name in screens), assets / "Localizable.strings"):
+            check_output(output, file)
     except (OSError, ValueError) as error:
         sys.exit(str(error))
     peer = "peer.info.page.mock.json"
     if not custom and peer in screens:
         screens[peer] = peer_preview(screens[peer])
-    fixtures = output / "fixtures"
     fixtures.mkdir(parents=True, exist_ok=True)
     for name, text in screens.items():
         target = fixtures / name
