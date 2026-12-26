@@ -221,7 +221,7 @@ extension LoomHostView {
         pose = nil
         move()
         pose = pose ?? posed
-        guard slides, clipLag == nil, let travel else { return }
+        guard slides, clipLag == nil, let travel, left.viewport?.isNull != true, viewport?.isNull != true else { return }
         let page = left.viewport.flatMap { left in viewport.map { LoomClipLag(from: left, to: $0) } }
         clipLag = (page, left.rounded.count == roundedClips.count ? zip(left.rounded, roundedClips).map { LoomClipLag(from: $0.rect, to: $1.rect) } : [], travel)
     }

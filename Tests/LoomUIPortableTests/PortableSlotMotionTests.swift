@@ -53,6 +53,11 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
         return view
     }
 
+    private func hosted(_ source: String, trust: LoomTrust = .app, control: @escaping (LoomHostView) -> LoomNativeControl = { LoomHostedControl($0) }) throws -> (LoomView, LoomHostView) {
+        let one = LoomHostView(frame: .zero)
+        return (try screen(source, trust: trust) { _, _ in control(one) }, one)
+    }
+
     private func steps(_ transition: String, around modifiers: String = "") -> String {
         """
         state step = 1
@@ -260,8 +265,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testAViewThatAnotherElementTakesStaysInPlace() throws {
-        let (one, _) = hosts()
-        let view = try screen(steps("fade/0.2/linear|fade/0.2/linear")) { _, _ in LoomHostedControl(one) }
+        let (view, one) = try hosted(steps("fade/0.2/linear|fade/0.2/linear"))
         show(2, in: view)
         XCTAssertTrue(one.superview === view)
         XCTAssertEqual(one.shownOpacity, 1)
@@ -361,38 +365,35 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testAViewAndItsClipSlideWithAnAnimatedLayout() throws {
-        let (one, _) = hosts()
-        let view = try screen(card()) { _, _ in LoomHostedControl(one) }
-        func shows(_ left: CGFloat, _ top: CGFloat, line: UInt = #line) throws {
-            let shown = one.shownFrame, clip = try XCTUnwrap(one.shownClips.viewport)
-            for (value, expected) in [(shown.minX, 10 + left), (shown.minY, 10 + top), (clip.minX, left), (clip.minY, top), (clip.width, 100), (clip.height, 60 + top)] {
-                XCTAssertEqual(value, expected, accuracy: 0.01, line: line)
-            }
+        let (view, one) = try hosted(card())
+        func shows(_ left: CGFloat, _ top: CGFloat, line: UInt = #line) {
+            assertEqual(one.shownFrame, 10 + left, 10 + top, 80, 40, line: line)
+            assertEqual(one.shownClips.viewport, left, top, 100, 60 + top, line: line)
         }
-        try shows(0, 0)
+        shows(0, 0)
         set("top", 100, in: view, Self.linear)
         XCTAssertEqual(one.frame, CGRect(x: 10, y: 110, width: 80, height: 40))
         XCTAssertEqual(one.viewport, CGRect(x: 0, y: 100, width: 100, height: 160))
-        try shows(0, 0)
+        shows(0, 0)
         pass(0.1)
-        try shows(0, 25)
+        shows(0, 25)
         set("top", 0, in: view, Self.linear)
-        try shows(0, 25)
+        shows(0, 25)
         pass(0.2)
-        try shows(0, 12.5)
+        shows(0, 12.5)
         pass(0.21)
-        try shows(0, 0)
+        shows(0, 0)
         XCTAssertFalse(LoomHostMotion.isRunning)
         set("top", 50, in: view)
-        try shows(0, 50)
+        shows(0, 50)
         XCTAssertFalse(LoomHostMotion.isRunning)
         set("left", 40, in: view, Self.linear)
         pass(0.1)
-        try shows(10, 50)
+        shows(10, 50)
         set("top", 70, in: view)
-        try shows(10, 70)
+        shows(10, 70)
         pass(0.31)
-        try shows(40, 70)
+        shows(40, 70)
         one.slide(from: CGPoint(x: 0, y: 30), Self.linear, completion: nil)
         XCTAssertEqual(one.shownFrame, one.frame.offsetBy(dx: 0, dy: 30))
         XCTAssertEqual(one.shownClips.viewport, one.viewport?.offsetBy(dx: 0, dy: 30))
@@ -411,7 +412,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     func testAViewGrowsAndShrinksWithAnAnimatedLayout() throws {
         let controls: [(String, (LoomHostView) -> LoomNativeControl)] = [("hosted", { LoomHostedControl($0) }), ("slot", { LoomViewSlot($0) }), ("container", { LoomNativeContainer.wrapping(LoomHostedControl($0)) })]
         for (name, control) in controls {
-            let one = LoomHostView(frame: .zero), view = try screen(Self.growing) { _, _ in control(one) }
+            let (view, one) = try hosted(Self.growing, control: control)
             let shown = try XCTUnwrap(view.subviews.first)
             set("side", 40, in: view, Self.linear)
             XCTAssertEqual(shown.frame, CGRect(x: 10, y: 50, width: 120, height: 80), name)
@@ -436,13 +437,12 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testAViewThatOnlyGrowsKeepsItsPlaceAndItsCardOpensWithIt() throws {
-        let (one, _) = hosts()
-        let view = try screen("""
+        let (view, one) = try hosted("""
         state side = 0
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) { Media("one").frame(width: 80, height: 40 + side) }.frame(width: 100, height: 40 + side).clip()
         }.frame(width: 300, height: 300)
-        """) { _, _ in LoomHostedControl(one) }
+        """)
         set("side", 40, in: view, Self.linear)
         XCTAssertEqual(one.viewport, CGRect(x: 0, y: 0, width: 100, height: 80))
         assertEqual(one.shownFrame, 0, 0, 80, 40)
@@ -457,8 +457,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testThePictureOfAViewIsStretchedWhileTheViewGrows() throws {
-        let (one, _) = hosts()
-        let view = try screen(Self.growing) { _, _ in LoomHostedControl(one) }
+        let (view, one) = try hosted(Self.growing)
         let layer = try XCTUnwrap(one.layer), inner = SimpleLayer(frame: CGRect(x: 5, y: 5, width: 10, height: 10))
         layer.contents = try XCTUnwrap(LoomPixelImage(width: 8, height: 4, bytesPerRow: 32, pixels: [UInt8](repeating: 0, count: 128)))
         layer.addSublayer(inner)
@@ -481,14 +480,13 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testAViewThatGrowsWhileItComesInKeepsItsPath() throws {
-        let (one, _) = hosts()
-        let view = try screen("""
+        let (view, one) = try hosted("""
         state step = 1
         state side = 0
         ZStack(alignment: .topLeading) {
             if step > 1 { Media("one").frame(width: 80 + side, height: 40 + side).transition("slideRight/0.4/linear|") }
         }.padding(20).frame(width: 300, height: 300)
-        """) { _, _ in LoomHostedControl(one) }
+        """)
         show(2, in: view)
         set("side", 40, in: view, Self.linear)
         assertEqual(one.shownFrame, 100, 20, 80, 40)
@@ -510,8 +508,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testAViewThatLeavesTheScreenDoesNotGoOnGrowing() throws {
-        let (one, _) = hosts()
-        let view = try screen(Self.growing) { _, _ in LoomHostedControl(one) }
+        let (view, one) = try hosted(Self.growing)
         set("side", 40, in: view, Self.linear)
         pass(0.1)
         one.removeFromSuperview()
@@ -520,8 +517,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testTheClipOfThePageStaysWhileAViewSlides() throws {
-        let (one, _) = hosts()
-        let view = try screen(card(of: "", on: ".clip()")) { _, _ in LoomHostedControl(one) }
+        let (view, one) = try hosted(card(of: "", on: ".clip()"))
         let page = CGRect(x: 0, y: 0, width: 300, height: 300)
         XCTAssertEqual(one.viewport, page)
         set("top", 100, in: view, Self.linear)
@@ -530,15 +526,24 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
         XCTAssertEqual(one.shownClips.viewport, page)
     }
 
+    func testAnOffscreenCardStaysClippedUntilItSlidesBack() throws {
+        let (view, one) = try hosted(card(on: ".clip()"))
+        set("top", 320, in: view)
+        set("top", 340, in: view, Self.linear)
+        XCTAssertEqual(one.shownClips.viewport, .null)
+        set("top", 0, in: view, Self.linear)
+        pass(0.2)
+        XCTAssertTrue(try XCTUnwrap(one.shownClips.viewport).contains(one.shownFrame))
+    }
+
     func testTheRoundedCardGoesWithTheViewItCuts() throws {
-        let (one, _) = hosts()
-        let view = try screen("""
+        let (view, one) = try hosted("""
         state top = 0
         state radius = 10
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) { Media("one").frame(width: 80, height: 40); Rect().frame(width: 80, height: 40 + top) }.cornerRadius(radius).clip().margin(top: top)
         }.frame(width: 300, height: 300)
-        """) { _, _ in LoomHostedControl(one) }
+        """)
         func shown() -> [CGFloat] { one.shownClips.rounded.flatMap { [$0.rect.minY.rounded(), $0.rect.height.rounded()] } }
         XCTAssertEqual(shown(), [0, 80])
         set("top", 100, in: view, Self.linear)
@@ -560,8 +565,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testTheClipJumpsWithTheLayoutWhileTheAppSlidesTheView() throws {
-        let (one, _) = hosts()
-        let view = try screen(card()) { _, _ in LoomHostedControl(one) }
+        let (view, one) = try hosted(card())
         one.slide(from: CGPoint(x: 0, y: 30), Self.linear, completion: nil)
         set("top", 200, in: view)
         XCTAssertEqual(one.shownFrame, one.frame.offsetBy(dx: 0, dy: 30))
@@ -569,15 +573,14 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testAViewSlidesWhenARowAppearsAboveIt() throws {
-        let (one, _) = hosts()
-        let view = try screen("""
+        let (view, one) = try hosted("""
         meta structuralAnimation = 0.2
         state rows = 0
         VStack(spacing: 0, alignment: .leading) {
             for row in range(rows) key row { Rect().frame(width: 40, height: 30) }
             Media("one").frame(width: 80, height: 40)
         }.frame(width: 300, height: 300)
-        """) { _, _ in LoomHostedControl(one) }
+        """)
         let place = one.frame
         set("rows", 2, in: view)
         XCTAssertGreaterThan(one.frame.minY, place.minY + 20)
@@ -590,8 +593,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
     }
 
     func testAViewWithATransitionSlidesWithTheAnimationOfItsElement() throws {
-        let (one, _) = hosts()
-        let view = try screen(card(".transition(\"fade|fade\").animation(0.4)")) { _, _ in LoomHostedControl(one) }
+        let (view, one) = try hosted(card(".transition(\"fade|fade\").animation(0.4)"))
         set("top", 100, in: view)
         XCTAssertEqual(one.shownFrame.minY, 10)
         pass(0.1)
@@ -624,8 +626,7 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
 
     func testAMoveStartsWhereAnEnteringViewIsShown() throws {
         for (transition, control) in [("slideRight/0.4/linear|", { LoomHostedControl($0) }), ("grow@0.5/0.4/linear|", { LoomViewSlot($0) })] as [(String, (LoomHostView) -> LoomNativeControl)] {
-            let (one, _) = hosts()
-            let view = try screen(card(".transition(\"\(transition)\")")) { _, _ in control(one) }
+            let (view, one) = try hosted(card(".transition(\"\(transition)\")"), control: control)
             set("step", 0, in: view)
             set("step", 1, in: view)
             pass(0.1)
@@ -691,15 +692,14 @@ final class PortableSlotMotionTests: HeldMotionTestCase {
         let strange = ["meta structuralAnimation = 99999999999": "", "": ".transition(\"fade|fade\").animation(\"inf\")", "state unused = 0": ".transition(\"fade|fade\").animation(delay: 99999999999, duration: 1)"]
         for (head, animation) in strange {
             for control in [{ LoomHostedControl($0) }, { LoomViewSlot($0) }] as [(LoomHostView) -> LoomNativeControl] {
-                let (one, _) = hosts()
-                let view = try screen("""
+                let (view, one) = try hosted("""
                 \(head)
                 state rows = 0
                 VStack(spacing: 0, alignment: .leading) {
                     for row in range(rows) key row { Rect().frame(width: 40, height: 30) }
                     Media("one").frame(width: 80, height: 40)\(animation)
                 }.frame(width: 300, height: 300)
-                """, trust: .untrusted) { _, _ in control(one) }
+                """, trust: .untrusted, control: control)
                 let place = one.frame
                 set("rows", 2, in: view)
                 XCTAssertNotEqual(one.frame, place, head + animation)
