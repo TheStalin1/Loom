@@ -13,3 +13,5 @@ wgpu = { version = "=31.0.1", default-features = false, features = ["std", "vulk
 
 [target.'cfg(windows)'.dev-dependencies]
 wgpu = { version = "=31.0.1", default-features = false, features = ["dx12"] }
+
+[workspace]

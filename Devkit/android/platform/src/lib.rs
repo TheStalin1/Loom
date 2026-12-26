@@ -7,6 +7,7 @@ mod fonts;
 mod ime;
 mod input;
 mod keys;
+mod pacing;
 mod platform;
 mod text_input;
 mod window;

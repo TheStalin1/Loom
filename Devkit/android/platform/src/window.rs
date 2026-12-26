@@ -1,4 +1,4 @@
-use crate::{activity, display::AndroidDisplay, platform::stroke};
+use crate::{activity, display::AndroidDisplay, pacing::Pacing, platform::stroke};
 use gpui::{
     BackdropEffect, Bounds, Capslock, DevicePixels, DrawOutcome, EffectBuild, EffectState, FrameRequestSource, GpuSpecs, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformWindow, Point, RequestFrameOptions, Scene, Size, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowCallbacks,
@@ -64,7 +64,7 @@ pub struct WindowInner {
     background: Cell<WindowBackgroundAppearance>,
     needs_frame: Cell<bool>,
     needs_redraw: Cell<bool>,
-    last_frame: Cell<Option<Instant>>,
+    pacing: Pacing,
     frames: Cell<u64>,
     is_active: Cell<bool>,
     is_visible: Cell<bool>,
@@ -176,21 +176,19 @@ impl WindowInner {
         self.change_modifiers(Modifiers::default());
     }
 
+    fn wants_frame(&self) -> bool {
+        self.needs_frame.get() && self.is_visible.get()
+    }
+
     pub fn next_frame(&self) -> Option<Instant> {
-        if !self.needs_frame.get() || !self.is_visible.get() {
-            return None;
-        }
-        let interval = activity::surroundings().refresh_interval();
-        Some(self.last_frame.get().map_or_else(Instant::now, |last| last + interval))
+        self.wants_frame().then(|| self.pacing.due(Instant::now(), activity::surroundings().refresh_interval()))
     }
 
     pub fn show_frame(&self) {
-        let now = Instant::now();
-        if self.next_frame().is_none_or(|due| due > now) {
+        if !self.wants_frame() || !self.pacing.begin(activity::surroundings().refresh_interval()) {
             return;
         }
         self.recover();
-        self.last_frame.set(Some(now));
         self.needs_frame.set(false);
         let force_render = self.needs_redraw.take();
         let options = RequestFrameOptions { require_presentation: force_render, force_render, signal_source: FrameRequestSource::LocalSchedule, ..RequestFrameOptions::default() };
@@ -252,7 +250,7 @@ impl AndroidWindow {
             background: Cell::new(WindowBackgroundAppearance::Opaque),
             needs_frame: Cell::new(true),
             needs_redraw: Cell::new(true),
-            last_frame: Cell::default(),
+            pacing: Pacing::default(),
             frames: Cell::default(),
             is_active: Cell::new(true),
             is_visible: Cell::new(true),
