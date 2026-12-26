@@ -1,7 +1,4 @@
-@testable import LoomDesktop
 @testable import LoomRenderer
-import LoomCompiler
-import LoomCore
 import XCTest
 
 final class PrimarySelectionTests: DesktopTextTestCase {
@@ -23,7 +20,7 @@ final class PrimarySelectionTests: DesktopTextTestCase {
         super.tearDown()
     }
 
-    private func open(_ body: String) throws -> Screen {
+    private func open(_ body: String = "Text(shown).selectable().frame(width: 300, height: 40, alignment: .leading).id(\"text\")") throws -> Screen {
         try super.open("state shown = \"alpha beta\"\nZStack(alignment: .topLeading) { \(body) }")
     }
 
@@ -52,8 +49,8 @@ final class PrimarySelectionTests: DesktopTextTestCase {
     }
 
     func testAMouseSelectionInTextIsOffered() throws {
-        let screen = try open("Text(shown).selectable().frame(width: 300, height: 40, alignment: .leading).id(\"text\")")
-        let end = try XCTUnwrap(screen.type.placed(XCTUnwrap(LoomInputLookup.element(id: "text", in: screen.runtime.root))).rects(0..<10).first).maxX
+        let screen = try open()
+        let end = try XCTUnwrap(screen.type.placed(element(screen, "text")).rects(0..<10).first).maxX
         press(screen, CGPoint(x: 3, y: 20))
         XCTAssertEqual(offered, [])
         press(screen, CGPoint(x: 3, y: 20), clicks: 2)
@@ -64,6 +61,25 @@ final class PrimarySelectionTests: DesktopTextTestCase {
         XCTAssertEqual(offered.last, "alpha beta")
         XCTAssertEqual(offered.count, 4)
         XCTAssertEqual(copied, [])
+    }
+
+    func testDraggingBackToThePressOffersOnlyWhatIsStillSelected() throws {
+        let screen = try open()
+        let first = try XCTUnwrap(screen.type.placed(element(screen, "text")).rects(0..<1).first)
+        let start = CGPoint(x: first.midX - 0.75, y: first.midY), near = CGPoint(x: first.midX + 0.75, y: first.midY)
+        for clicks in 1...2 {
+            screen.down(start, button: 0, clicks: clicks, modifiers: 0)
+            screen.move(near, held: true)
+            XCTAssertEqual(screen.selectedText, clicks == 1 ? nil : "alpha")
+            screen.move(right, held: true)
+            XCTAssertEqual(screen.selectedText, "alpha beta")
+            screen.move(near, held: true)
+            XCTAssertEqual(screen.selectedText, clicks == 1 ? "a" : "alpha")
+            screen.move(start, held: true)
+            screen.up(start, button: 0, clicks: clicks, modifiers: 0)
+            XCTAssertEqual(screen.selectedText, clicks == 1 ? nil : "alpha")
+        }
+        XCTAssertEqual(offered, ["alpha"])
     }
 
     func testSecretTextIsNeverOffered() throws {

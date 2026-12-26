@@ -3,7 +3,7 @@
 import LoomCompiler
 import XCTest
 
-final class PressTests: ScreenTestCase {
+final class PressTests: DesktopTextTestCase {
     func testDisablingAPressedButtonOnlyReleasesThePress() throws { try releasesOnly("disabled") }
 
     func testAPressedButtonThatTurnsBusyOnlyReleasesThePress() throws { try releasesOnly("busy") }
@@ -217,25 +217,36 @@ final class PressTests: ScreenTestCase {
     }
 
     func testAPressOnALinkStartsNoLongPress() throws {
-        prepareDesktopText()
-        let document = try LoomCompiler.compile("""
+        let size = CGSize(width: 100, height: 40), point = CGPoint(x: 10, y: 20)
+        let screen = try open("""
         VStack { Text("[Terms](terms)").markdown().frame(width: 100, height: 40).onLink { emit("link") } }
             .onLongPress { emit("hold") }
-        """)
-        let size = CGSize(width: 100, height: 40), point = CGPoint(x: 10, y: 20)
-        let screen = try Screen(document: document, title: "", size: size, state: [:])
-        screen.clock.uptime = { 0 }
-        var events: [String] = []
-        screen.hear { name, _ in events.append(name) }
-        screen.frame(size, scale: 1, time: 0)
+        """, size: size, held: true)
         screen.down(point, button: 0, clicks: 1, modifiers: 0)
         screen.frame(size, scale: 1, time: 1)
         screen.up(point, button: 0, clicks: 1, modifiers: 0)
         XCTAssertEqual(events, ["link"])
     }
 
+    func testShiftClickDoesNotFollowALinkInAnotherParagraph() throws {
+        let link = CGPoint(x: 10, y: 60)
+        let screen = try open("""
+        VStack(spacing: 0) {
+            Text("Article").selectable().frame(width: 100, height: 40)
+            Text("[Terms](terms)").markdown().selectable().frame(width: 100, height: 40).onLink { emit("link", url) }
+        }
+        """, size: CGSize(width: 100, height: 80))
+        screen.click(CGPoint(x: 10, y: 20), clicks: 2)
+        XCTAssertEqual(screen.selectedText, "Article")
+        screen.click(link, modifiers: 1)
+        XCTAssertEqual(screen.selectedText, "Article")
+        XCTAssertTrue(events.isEmpty)
+        screen.click(link)
+        XCTAssertNil(screen.selectedText)
+        XCTAssertEqual(events, ["link terms"])
+    }
+
     func testClickRequiresTheSameLinkOnPressAndRelease() throws {
-        prepareDesktopText()
         let document = try LoomCompiler.compile("""
         state message = ""
         Text(message).markdown().frame(width: 100, height: 40).onLink { emit("link", url) }
@@ -265,7 +276,6 @@ final class PressTests: ScreenTestCase {
     }
 
     func testRemovingAPressedLinkReleasesThePressWithoutTappingItsParent() throws {
-        prepareDesktopText()
         let size = CGSize(width: 100, height: 40), point = CGPoint(x: 10, y: 20)
         let screen = try open("""
         state message = "[Terms](terms)"
@@ -328,7 +338,6 @@ final class PressTests: ScreenTestCase {
     }
 
     func testSelectingOrRevealingTextPressesTheViewAroundIt() throws {
-        prepareDesktopText()
         let size = CGSize(width: 200, height: 60), point = CGPoint(x: 100, y: 30)
         for (text, clicks, selected, expected) in [
             ("Text(\"MMMM\").selectable()", 2, "MMMM", ["press true", "press false"]),
@@ -360,15 +369,10 @@ final class PressTests: ScreenTestCase {
     }
 
     func testMovingThreePointsCancelsALongPress() throws {
-        let document = try LoomCompiler.compile("""
-        Rect().frame(width: 100, height: 100).onLongPress { emit("hold") }
-        """)
         let size = CGSize(width: 100, height: 100)
-        let screen = try Screen(document: document, title: "", size: size, state: [:])
-        screen.clock.uptime = { 0 }
-        var events: [String] = []
-        screen.hear { name, _ in events.append(name) }
-        screen.frame(size, scale: 1, time: 0)
+        let screen = try open("""
+        Rect().frame(width: 100, height: 100).onLongPress { emit("hold") }
+        """, size: size, held: true)
         screen.down(CGPoint(x: 50, y: 50), button: 0, clicks: 1, modifiers: 0)
         screen.move(CGPoint(x: 50, y: 53), held: true)
         screen.frame(size, scale: 1, time: 1)
@@ -376,15 +380,10 @@ final class PressTests: ScreenTestCase {
     }
 
     func testASecondPressStartsItsOwnDelay() throws {
-        let document = try LoomCompiler.compile("""
-        Rect().frame(width: 100, height: 100).onLongPress(delay: 0.5) { emit("hold") }
-        """)
         let size = CGSize(width: 100, height: 100), point = CGPoint(x: 50, y: 50)
-        let screen = try Screen(document: document, title: "", size: size, state: [:])
-        screen.clock.uptime = { 0 }
-        var events: [String] = []
-        screen.hear { name, _ in events.append(name) }
-        screen.frame(size, scale: 1, time: 0)
+        let screen = try open("""
+        Rect().frame(width: 100, height: 100).onLongPress(delay: 0.5) { emit("hold") }
+        """, size: size, held: true)
         screen.down(point, button: 0, clicks: 1, modifiers: 0)
         screen.frame(size, scale: 1, time: 0.25)
         screen.down(point, button: 0, clicks: 1, modifiers: 0)

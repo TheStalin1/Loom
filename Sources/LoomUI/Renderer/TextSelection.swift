@@ -9,11 +9,10 @@ struct TextSelection {
     let unit: Unit
     let anchor: Range<Int>
     private(set) var range: Range<Int>
+    private(set) var hasDragged = false
 
     init(_ element: Element, _ text: String, at offset: Int, by unit: Unit) {
-        (self.element, self.text, self.unit) = (element, text, unit)
-        anchor = Self.span(text, offset, unit)
-        range = anchor
+        self.init(element, text, Self.span(text, offset, unit), by: unit)
     }
 
     init(_ element: Element, _ text: String, _ range: Range<Int>, by unit: Unit = .character) {
@@ -21,6 +20,7 @@ struct TextSelection {
     }
 
     mutating func extend(to offset: Int) {
+        hasDragged = true
         let reached = Self.span(text, offset, unit)
         range = min(anchor.lowerBound, reached.lowerBound)..<max(anchor.upperBound, reached.upperBound)
     }
