@@ -6,8 +6,17 @@ import XCTest
 final class InlineEmojiSlotTests: XCTestCase {
     private typealias Item = (rect: CGRect, id: String, spoiler: Bool)
 
+    private final class Icon: LoomInlineMedia, LoomNativeContentProvider {
+        let firstLayer = LoomPlatformLayer()
+        var nativeContent: LoomHostLayer { firstLayer.superlayer == nil ? firstLayer : LoomPlatformLayer() }
+        var host: LoomHost?
+        func setPlayable(_ playable: Bool) {}
+        func attached(to host: LoomHost?) { self.host = host }
+    }
+
     private final class Source: LoomImageSource {
         var media: [TintedArtwork] = []
+        var icons: [Icon] = []
         var loads: [(name: String, show: (LoomPixelImage?, Bool) -> Void)] = []
         var cancelled: [String] = []
 
@@ -19,6 +28,10 @@ final class InlineEmojiSlotTests: XCTestCase {
         }
 
         func inlineMedia(_ id: String, size: CGSize, tint: LoomColor) -> LoomInlineMedia? {
+            if id.hasPrefix("image:") {
+                icons.append(Icon())
+                return icons.last
+            }
             guard id.hasPrefix("play:") else { return nil }
             media.append(TintedArtwork(tint))
             return media.last
@@ -144,6 +157,25 @@ final class InlineEmojiSlotTests: XCTestCase {
         XCTAssertEqual(source.media[0].playback, [true, false])
         XCTAssertTrue(emoji.isEmpty)
         XCTAssertNil(source.media[0].inlineLayer?.superlayer)
+    }
+
+    func testAnIconThatOnlyProvidesItsContentIsShownAndKnowsItsHost() {
+        let host = LoomHostView(frame: .zero)
+        update([item("image:gem"), item("42", x: 20)], host: host)
+        update([item("image:gem"), item("image:star", x: 20)], host: host)
+        XCTAssertEqual(source.loads.map { $0.name }, ["emoji:42"])
+        XCTAssertEqual(source.icons.count, 2)
+        let layers = emoji.layers
+        XCTAssertEqual(layers.count, 2)
+        for (shown, icon) in zip(layers, source.icons) {
+            XCTAssertTrue(shown.isKnown)
+            XCTAssertTrue(shown.layer === icon.firstLayer)
+            XCTAssertTrue(shown.layer.superlayer === parent)
+            XCTAssertTrue(icon.host === host)
+        }
+        emoji.removeAll()
+        XCTAssertTrue(source.icons.allSatisfy { $0.host == nil })
+        XCTAssertTrue(layers.allSatisfy { $0.layer.superlayer == nil })
     }
 
     func testASpoilerCoversTheEmojiWhoseCenterItHolds() {

@@ -68,8 +68,13 @@ public protocol LoomInlineMedia: AnyObject {
 }
 
 extension LoomInlineMedia {
-    var inlineLayer: SimpleLayer? { (self as? LoomHostedLayer)?.mountLayer as? SimpleLayer }
-    func enter(_ host: LoomHost?) { (self as? LoomHostedLayer)?.mount(in: host) }
+    var inlineLayer: SimpleLayer? {
+        ((self as? LoomHostedLayer)?.mountLayer ?? (self as? LoomNativeContentProvider)?.nativeContent)?.appKitLayer
+    }
+    func enter(_ host: LoomHost?) {
+        if let layer = self as? LoomHostedLayer { layer.mount(in: host) }
+        else { (self as? LoomNativeContentProvider)?.attached(to: host) }
+    }
 }
 #endif
 

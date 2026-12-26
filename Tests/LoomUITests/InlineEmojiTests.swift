@@ -207,21 +207,40 @@ final class InlineEmojiTests: XCTestCase {
         XCTAssertEqual(source.names, ["emoji:42"])
     }
 
-    func testOnlyVisibleRevealedEmojiPlay() throws {
+    private func makeLabel(_ spans: Value, id: String = "label", height: Int = 28) throws -> (MediaSource, LoomView, TextLayer) {
         let source = MediaSource()
         let doc = try LoomCompiler.compile("""
         state label = []
-        VStack { Text(spans: label).id("line").frame(width: 240, height: 32) }
+        VStack { Text(spans: label).frame(width: 240, height: \(height)).id("\(id)") }
         """)
-        func spans(_ covered: Bool) -> Value {
-            .list([
-                .record(["text": .string("X"), "emoji": .string("lottie:1"), "spoiler": .bool(covered)]),
-                .record(["text": .string("Y"), "emoji": .string("lottie:2")])
-            ])
-        }
-        let view = LoomView(document: doc, initialState: ["label": spans(true)], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
+        let view = LoomView(document: doc, initialState: ["label": spans], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
         view.updateNow()
-        let layer = try XCTUnwrap(view.element(id: "line")?.renderObject as? TextLayer)
+        let layer = try XCTUnwrap(view.element(id: id)?.renderObject as? TextLayer)
+        return (source, view, layer)
+    }
+
+    private func setLabel(_ spans: Value, in view: LoomView) {
+        view.runtime.set("label", spans)
+        view.updateNow()
+    }
+
+    private func twoEmoji(_ first: String, _ second: String, covered: Bool = true) -> Value {
+        .list([
+            .record(["text": .string("X"), "emoji": .string(first), "spoiler": .bool(covered)]),
+            .record(["text": .string("Y"), "emoji": .string(second)])
+        ])
+    }
+
+    private func threeEmoji(_ first: String, covered: Bool = true) -> Value {
+        .list([
+            .record(["text": .string("X"), "emoji": .string(first), "spoiler": .bool(covered)]),
+            .record(["text": .string("Y"), "emoji": .string("lottie:2"), "spoiler": .bool(covered)]),
+            .record(["text": .string("Z"), "emoji": .string("3")])
+        ])
+    }
+
+    func testOnlyVisibleRevealedEmojiPlay() throws {
+        let (source, view, layer) = try makeLabel(twoEmoji("lottie:1", "lottie:2"), id: "line", height: 32)
         XCTAssertEqual(source.made.count, 2)
         let covered = try XCTUnwrap(source.made.first)
         let visible = try XCTUnwrap(source.made.last)
@@ -237,10 +256,8 @@ final class InlineEmojiTests: XCTestCase {
         XCTAssertEqual(covered.playable, [])
         view.renderer.updateInlinePlayback(visible: view.bounds)
         XCTAssertEqual(covered.playable, [true])
-        view.runtime.set("label", spans(false))
-        view.updateNow()
-        view.runtime.set("label", spans(true))
-        view.updateNow()
+        setLabel(twoEmoji("lottie:1", "lottie:2", covered: false), in: view)
+        setLabel(twoEmoji("lottie:1", "lottie:2", covered: true), in: view)
         XCTAssertEqual(covered.playable, [true, false])
         view.renderer.updateInlinePlayback(visible: view.bounds)
         XCTAssertEqual(covered.playable, [true, false])
@@ -294,21 +311,7 @@ final class InlineEmojiTests: XCTestCase {
     }
 
     func testCoveredEmojiFadeWithTheTextAndStopWhenReplaced() throws {
-        let source = MediaSource()
-        let doc = try LoomCompiler.compile("""
-        state label = []
-        VStack { Text(spans: label).frame(width: 240, height: 28).id("label") }
-        """)
-        func spans(_ id: String) -> Value {
-            .list([
-                .record(["text": .string("X"), "emoji": .string(id), "spoiler": .bool(true)]),
-                .record(["text": .string("Y"), "emoji": .string("lottie:2"), "spoiler": .bool(true)]),
-                .record(["text": .string("Z"), "emoji": .string("3")])
-            ])
-        }
-        let view = LoomView(document: doc, initialState: ["label": spans("1")], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
-        view.updateNow()
-        let layer = try XCTUnwrap(view.element(id: "label")?.renderObject as? TextLayer)
+        let (source, view, layer) = try makeLabel(threeEmoji("1"))
         let slots = try XCTUnwrap(layer.sublayers?.filter { !($0 is CAEmitterLayer) })
         XCTAssertEqual(slots.map(\.opacity), [0, 0, 1])
         func opacityAnimation(_ slot: CALayer) -> CABasicAnimation? {
@@ -326,8 +329,7 @@ final class InlineEmojiTests: XCTestCase {
         XCTAssertNil(opacityAnimation(slots[2]))
         layer.refresh()
         XCTAssertNotNil(opacityAnimation(slots[0]))
-        view.runtime.set("label", spans("4"))
-        view.updateNow()
+        setLabel(threeEmoji("4"), in: view)
         XCTAssertEqual(slots.map(\.opacity), [0, 0, 1])
         XCTAssertTrue(slots.allSatisfy { opacityAnimation($0) == nil })
         XCTAssertEqual(source.names, ["emoji:1", "emoji:3", "emoji:4"])
@@ -335,34 +337,18 @@ final class InlineEmojiTests: XCTestCase {
     }
 
     func testReplacingOnlyTheCoveredEmojiEndsThePreviousReveal() throws {
-        let source = MediaSource()
-        let doc = try LoomCompiler.compile("""
-        state label = []
-        VStack { Text(spans: label).frame(width: 240, height: 28).id("label") }
-        """)
-        func spans(_ covered: String, _ visible: String) -> Value {
-            .list([
-                .record(["text": .string("X"), "emoji": .string(covered), "spoiler": .bool(true)]),
-                .record(["text": .string("Y"), "emoji": .string(visible)])
-            ])
-        }
-        let view = LoomView(document: doc, initialState: ["label": spans("lottie:1", "2")], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
-        view.updateNow()
-        let layer = try XCTUnwrap(view.element(id: "label")?.renderObject as? TextLayer)
+        let (source, view, layer) = try makeLabel(twoEmoji("lottie:1", "2"))
         layer.revealForTextProjection()
-        view.runtime.set("label", spans("lottie:1", "3"))
-        view.updateNow()
+        setLabel(twoEmoji("lottie:1", "3"), in: view)
         XCTAssertTrue(layer.revealed)
         XCTAssertEqual(source.made.first?.layer.opacity, 1)
-        view.runtime.set("label", spans("lottie:4", "3"))
-        view.updateNow()
+        setLabel(twoEmoji("lottie:4", "3"), in: view)
         XCTAssertFalse(layer.revealed)
         XCTAssertEqual(source.made.last?.layer.opacity, 0)
         XCTAssertEqual(layer.sublayers?.filter { $0 is CAEmitterLayer }.count, 1)
         layer.reveal()
         let fading = try XCTUnwrap(layer.sublayers?.first { $0 is CAEmitterLayer })
-        view.runtime.set("label", spans("lottie:5", "3"))
-        view.updateNow()
+        setLabel(twoEmoji("lottie:5", "3"), in: view)
         XCTAssertNil(fading.superlayer)
         XCTAssertFalse(layer.revealed)
         XCTAssertEqual(source.made.last?.layer.opacity, 0)
@@ -406,39 +392,21 @@ final class InlineEmojiTests: XCTestCase {
     }
 
     func testSpoilerHidesOnlyCoveredInlineImagesAndMediaUntilReveal() throws {
-        let source = MediaSource()
-        let doc = try LoomCompiler.compile("""
-        state label = []
-        VStack { Text(spans: label).frame(width: 240, height: 28).id("line") }
-        """)
-        func spans(_ secret: Bool) -> Value {
-            .list([
-                .record(["text": .string("X"), "emoji": .string("1"), "spoiler": .bool(secret)]),
-                .record(["text": .string("Y"), "emoji": .string("lottie:2"), "spoiler": .bool(secret)]),
-                .record(["text": .string("Z"), "emoji": .string("3")])
-            ])
-        }
-        let view = LoomView(document: doc, initialState: ["label": spans(false)], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
-        view.updateNow()
-        let layer = try XCTUnwrap(view.element(id: "line")?.renderObject as? TextLayer)
+        let (source, view, layer) = try makeLabel(threeEmoji("1", covered: false), id: "line")
         let slots = try XCTUnwrap(layer.sublayers)
         XCTAssertEqual(slots.count, 3)
         XCTAssertEqual(source.names, ["emoji:1", "emoji:3"])
         XCTAssertEqual(source.made.count, 1)
         XCTAssertTrue(slots[1] === source.made.first?.layer)
-        view.runtime.set("label", spans(true))
-        view.updateNow()
+        setLabel(threeEmoji("1", covered: true), in: view)
         XCTAssertEqual(slots.map(\.opacity), [0, 0, 1])
         XCTAssertTrue(layer.sublayers?.contains { $0 is CAEmitterLayer } == true)
         layer.revealForTextProjection()
         XCTAssertEqual(slots.map(\.opacity), [1, 1, 1])
-        view.runtime.set("label", spans(false))
-        view.updateNow()
-        view.runtime.set("label", spans(true))
-        view.updateNow()
+        setLabel(threeEmoji("1", covered: false), in: view)
+        setLabel(threeEmoji("1", covered: true), in: view)
         XCTAssertEqual(slots.map(\.opacity), [0, 0, 1])
-        view.runtime.set("label", spans(false))
-        view.updateNow()
+        setLabel(threeEmoji("1", covered: false), in: view)
         XCTAssertEqual(slots.map(\.opacity), [1, 1, 1])
         XCTAssertEqual(source.names.count, 2)
         XCTAssertEqual(source.made.count, 1)
@@ -668,18 +636,11 @@ final class InlineEmojiTests: XCTestCase {
     }
 
     func testNewPlayersKeepTheOrderPlaceAndSpoilerOfTheirSlots() throws {
-        let source = MediaSource()
-        let doc = try LoomCompiler.compile("""
-        state label = []
-        VStack { Text(spans: label).frame(width: 240, height: 28).id("label") }
-        """)
         func span(_ id: String, spoiler: Bool = false) -> Value {
             .record(["text": .string("X"), "emoji": .string(id), "spoiler": .bool(spoiler)])
         }
         let first = [span("1"), span("lottie:2", spoiler: true), span("lottie:3")]
-        let view = LoomView(document: doc, initialState: ["label": .list(first)], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
-        view.updateNow()
-        let layer = try XCTUnwrap(view.element(id: "label")?.renderObject as? TextLayer)
+        let (source, view, layer) = try makeLabel(.list(first))
         func slots() -> [CALayer] { layer.sublayers?.filter { !($0 is CAEmitterLayer) } ?? [] }
         func assertPlaced(_ slots: [CALayer]) throws {
             let box = try XCTUnwrap(layer.box)
@@ -696,8 +657,7 @@ final class InlineEmojiTests: XCTestCase {
         XCTAssertEqual(shown.map(\.opacity), [1, 0, 1])
         try assertPlaced(shown)
 
-        view.runtime.set("label", .list(first + [span("lottie:4"), span("5")]))
-        view.updateNow()
+        setLabel(.list(first + [span("lottie:4"), span("5")]), in: view)
         let grown = slots()
         XCTAssertEqual(source.asked, ["1", "lottie:2", "lottie:3", "lottie:4", "5"])
         XCTAssertEqual(grown.count, 5)

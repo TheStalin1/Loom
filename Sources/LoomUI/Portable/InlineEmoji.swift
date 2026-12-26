@@ -46,8 +46,9 @@ final class LoomInlineEmoji {
             bounds = bounds.union(frame)
             let isNew = i == slots.count
             let firstMedia = isNew ? images?.inlineMedia(item.id, size: frame.size, tint: tint) : nil
+            let firstLayer = firstMedia?.inlineLayer
             if isNew {
-                let l = firstMedia?.inlineLayer ?? LoomPlatformLayer()
+                let l = firstLayer ?? LoomPlatformLayer()
                 if firstMedia == nil { l.contentsGravity = .resize }
                 parent.addSublayer(l)
                 slots.append(Slot(layer: l))
@@ -79,7 +80,8 @@ final class LoomInlineEmoji {
                 old.enter(nil)
                 slots[i].playable = false
             }
-            if let media = isNew ? firstMedia : images?.inlineMedia(item.id, size: frame.size, tint: tint), let m = media.inlineLayer {
+            if let media = isNew ? firstMedia : images?.inlineMedia(item.id, size: frame.size, tint: tint),
+               let m = isNew ? firstLayer : media.inlineLayer {
                 if !isNew {
                     m.contentsScale = scale
                     m.frame = frame
