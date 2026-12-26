@@ -137,7 +137,7 @@ public final class Painter {
     var overMedia: [ObjectIdentifier: Element] = [:]
     var raisedPlane: ((Element) -> RaisedPlane?)?
     var holdsContent = false
-    var blendsStandAlone = false
+    var isStage = false
     private var held: [Held] = []
     private var lifted: [Held] = []
     private var front: (root: Element, canvas: Canvas)?
@@ -262,7 +262,7 @@ public final class Painter {
     private let loweredPaths: [Bool]
     private let pinsHeaders: Bool
     private let blendPaths: [Bool]
-    private var usesBlend: Bool { !blendPaths.isEmpty && !blendsStandAlone }
+    private var usesBlend: Bool { !blendPaths.isEmpty && !isStage }
     private var isCutting: Bool?
     private let cutHolders: [Bool]
     private func mayHoldCut(_ e: Element) -> Bool { usesBlend && cutHolders[Int(e.node)] }
@@ -392,10 +392,11 @@ public final class Painter {
         editMenus(on: canvas)
     }
 
-    func paintLifted(in rect: CGRect, _ radii: Radii, on canvas: Canvas) {
+    func paintLifted(on canvas: Canvas) {
         if let raisedBefore { held.removeSubrange(raisedBefore...) }
         raisedBefore = held.count
-        paint(lifted, holdingRaised: holdsRaised, in: rect, radii, on: canvas) {
+        paintingApart(holdingRaised: holdsRaised) {
+            paint(lifted, on: canvas)
             if !isBetweenFrames, let front { paintFront(front.root, on: front.canvas) }
         }
     }
@@ -441,8 +442,8 @@ public final class Painter {
         return raisedPlane(e).flatMap { $0 == .view || scrollPlanes.contains($0) ? $0 : nil }
     }
 
-    func paintRaised(_ plane: RaisedPlane = .view, in rect: CGRect, _ radii: Radii, on canvas: Canvas) {
-        paint(held.filter { $0.plane == plane }, holdingRaised: false, in: rect, radii, on: canvas) {}
+    func paintRaised(_ plane: RaisedPlane = .view, on canvas: Canvas) {
+        paintingApart(holdingRaised: false) { paint(held.filter { $0.plane == plane }, on: canvas) }
     }
 
     func paint(_ presented: RaisedLayer.Presented, in rect: CGRect, _ radii: Radii, on canvas: Canvas) -> Bool {
@@ -458,23 +459,12 @@ public final class Painter {
                 isGuarded = sequence(first: e, next: \.parent).contains { $0.style.preventsCapture }
                 _ = animated(e)
                 let slid = animations.slid(e), corner = CGPoint(x: rect.minX + presented.origin.x - e.frame.minX - slid.x, y: rect.minY + presented.origin.y - e.frame.minY - slid.y)
-                var inner = clipped
-                inner.t = canvas.t.moved(Double(corner.x), Double(corner.y))
-                draw(e, look, inner, canvas.t.area(rect), raised: !e.style.aboveNatives)
+                draw(e, look, clipped.moved(Double(corner.x), Double(corner.y)), canvas.t.area(rect), raised: !e.style.aboveNatives)
                 parts.held = held
                 (held, wholeOpacity) = outer
             }
         }
         return showsGuarded
-    }
-
-    private func paint(_ parts: [Held], holdingRaised: Bool, in rect: CGRect, _ radii: Radii, on canvas: Canvas, then finish: () -> Void) {
-        paintingApart(holdingRaised: holdingRaised) {
-            canvas.clipping(rect, radii) { _ in
-                paint(parts, on: canvas)
-                finish()
-            }
-        }
     }
 
     private func paintingApart(holdingRaised: Bool, _ body: () -> Void) {

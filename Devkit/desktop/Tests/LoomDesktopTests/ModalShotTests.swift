@@ -64,5 +64,23 @@ final class ModalShotTests: XCTestCase {
         time += 1
         XCTAssertTrue(try capture().rgb(240, 160) == (200, 220, 240))
     }
+
+    func testTheShadowOfANoticeStandsOutsideItsView() throws {
+        let stage = try DesktopStage(window, title: "Notice"), behind = try page("Rect().fill(\"#FFFFFF\").fillWidth().fillHeight()", window.root.bounds)
+        stage.show()
+        window.root.addSubview(behind)
+        let notice = try page("Rect().fill(\"#FFFFFF\").fillWidth().fillHeight().cornerRadius(20).shadow(color: \"#000000\", radius: 8, x: 0, y: 0, opacity: 1)", .zero)
+        _ = LoomModalView.present(notice, size: CGSize(width: 40, height: 40), in: window.root, style: .init(dim: nil, shadow: false), appear: .none, options: .contentBelowBackground)
+        for masks in [true, false] {
+            notice.masksToBounds = masks
+            time += 1
+            let shown = try capture(), sides = [(120, 57), (120, 103), (97, 80), (143, 80)].map { shown.rgb($0 * 2, $1 * 2).r }
+            XCTAssertTrue(sides.allSatisfy { ($0 == 255) == masks }, "\(sides)")
+            let still = try XCTUnwrap(stage.screen.picture(of: stage.screen.runtime.root, scale: 1))
+            XCTAssertEqual(still.pixels[57 * still.bytesPerRow + 120 * 4] == 255, masks)
+            XCTAssertTrue(shown.rgb(20, 20) == (255, 255, 255) && shown.rgb(240, 160) == (255, 255, 255))
+            XCTAssertTrue(stage.screen.child(CGPoint(x: 120, y: 103)) === behind.surface && stage.screen.child(CGPoint(x: 120, y: 80)) === notice.surface)
+        }
+    }
 }
 #endif

@@ -8,6 +8,7 @@ struct LayerPart {
     var fill: Ink?
     var tint: Ink?
     var shape: CGRect
+    var ground: CGRect?
     var pictureFrame: CGRect
     var radii = Radii()
     var opacity = 1.0
@@ -20,9 +21,7 @@ struct LayerPart {
     typealias Embed = (String, Canvas, CGRect) -> Void
 
     func draw(on canvas: Canvas, at origin: CGPoint, in window: CGRect, time: Double, embed: Embed) -> Bool {
-        var c = canvas
-        c.alpha *= opacity
-        c.t = Affine.translation(Double(origin.x), Double(origin.y)).then(c.t)
+        let c = canvas.moved(Double(origin.x), Double(origin.y), opacity: opacity)
         return draw(on: c, inside: cuts[...], in: window, time: time, embed: embed)
     }
 
@@ -43,14 +42,13 @@ struct LayerPart {
 
     private func paint(on canvas: Canvas, in window: CGRect, time: Double, embed: Embed) -> Bool {
         var c = canvas, moves = false
-        c.fill(shape, radii, fill)
+        if let ground { c.clipping(shape, radii) { $0.fill(ground, fill) } } else { c.fill(shape, radii, fill) }
         if let leaving { _ = c.image(leaving, shape, picture: pictureFrame, radii, time: time, tint: nil) }
         if let dust { c.clipping(shape, radii) { moves = dust($0, window) } }
         if let document {
             c.clipping(shape, radii) { inner in
-                var inner = inner
-                inner.t = Affine.scale(document.scale.width, document.scale.height).then(.translation(Double(document.frame.minX), Double(document.frame.minY))).then(inner.t)
-                embed(document.name, inner, CGRect(origin: .zero, size: document.frame.size))
+                let placement = Affine.scale(document.scale.width, document.scale.height).then(.translation(Double(document.frame.minX), Double(document.frame.minY)))
+                embed(document.name, inner.moved(placement), CGRect(origin: .zero, size: document.frame.size))
             }
         }
         guard let picture else { return moves }

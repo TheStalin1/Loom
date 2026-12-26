@@ -24,11 +24,10 @@ struct RaisedLayer {
 extension Screen {
     func paint(_ layer: RaisedLayer, in rect: CGRect, _ radii: Radii, on canvas: Canvas, betweenFrames isBetween: Bool) {
         let child = layer.screen
-        guard let presented = layer.presented else {
-            if isBetween { child.betweenFrames { child.painter.paintRaised(layer.plane, in: rect, radii, on: canvas) } } else { child.painter.paintRaised(layer.plane, in: rect, radii, on: canvas) }
-            return
+        func paint() {
+            guard let presented = layer.presented else { return child.painter.paintRaised(layer.plane, on: canvas) }
+            if child.painter.paint(presented, in: rect, radii, on: canvas) { isShielded = true }
         }
-        func paint() { if child.painter.paint(presented, in: rect, radii, on: canvas) { isShielded = true } }
         if isBetween { child.betweenFrames(paint) } else { paint() }
     }
 }

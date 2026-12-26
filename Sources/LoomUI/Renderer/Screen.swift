@@ -437,6 +437,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         frame(size, scale: scale, time: time, on: canvas, visible: .everywhere, rootScreen: self, number: frameNumber &+ 1)
     }
 
+    func withChildCanvas(in rect: CGRect, _ radii: Radii, on canvas: Canvas, inLayer: Bool, _ draw: (Canvas) -> Void) {
+        if inLayer { return draw(canvas) }
+        func place(_ parent: Canvas) {
+            draw(parent.moved(Double(rect.minX), Double(rect.minY)))
+        }
+        if painter.isStage { place(canvas) } else { canvas.clipping(rect, radii, place) }
+    }
+
     func frame(_ size: CGSize, scale: Double, time: Double, on canvas: Canvas, visible: Area, rootScreen: Screen, number: UInt64) {
         let resumingFrames = frameRoot !== rootScreen || number &- frameNumber > 1
         frameRoot = rootScreen
@@ -454,26 +462,25 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         defer { drawing = false }
         follow(scale: scale)
         painter.embed = embedded == nil && inLayers.isEmpty ? nil : { [weak self, weak rootScreen] name, element, canvas, rect, radii, visible in
-            if let self, let layer = self.raised[name] {
+            guard let self else { return false }
+            if let layer = self.raised[name] {
                 if layer.presented != nil, let rootScreen { layer.screen.beginAhead(of: rootScreen, at: time) }
                 self.paint(layer, in: rect, radii, on: canvas, betweenFrames: false)
                 return true
             }
-            if let self, let child = self.lifted[name] {
-                child.painter.paintLifted(in: rect, radii, on: canvas)
+            if let child = self.lifted[name] {
+                child.painter.paintLifted(on: canvas)
                 return true
             }
-            guard let self, let rootScreen, let child = self.inLayers[name] ?? self.embedded?(name) else { return false }
+            let layer = self.inLayers[name]
+            guard let rootScreen, let child = layer ?? self.embedded?(name) else { return false }
             self.prepare(child, for: element)
             self.nested[name] = child
             child.parent = self
             child.hostElement = element
             child.layoutOriginAtPaint = self.window(element).apply(.zero)
-            let shift = Affine.translation(Double(rect.minX), Double(rect.minY))
-            child.placement = shift.then(canvas.place)
-            canvas.clipping(rect, radii) { inner in
-                var inner = inner
-                inner.t = shift.then(canvas.t)
+            self.withChildCanvas(in: rect, radii, on: canvas, inLayer: layer != nil) { inner in
+                child.placement = inner.place
                 child.frame(rect.size, scale: scale, time: time, on: inner, visible: visible, rootScreen: rootScreen, number: number)
             }
             return true
@@ -729,6 +736,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var pinsLag: Bool { painter.rowPins?.lags == true || nested.values.contains(where: \.pinsLag) }
 
     var shownDocuments: [String: Screen] { nested.merging(nestedBefore) { now, _ in now } }
+    func shownDocument(_ name: String) -> Screen? { nested[name] ?? nestedBefore[name] }
     var hosting: (parent: Screen, element: Element)? { parent.flatMap { parent in hostElement.map { (parent, $0) } } }
 
     public var showsMenu: Bool { painter.menu != nil || openMenu != nil }

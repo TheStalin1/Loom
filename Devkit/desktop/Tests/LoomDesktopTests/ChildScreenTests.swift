@@ -42,6 +42,14 @@ final class ChildScreenTests: DesktopTextTestCase {
         }
     }
 
+    func testAnEmbeddedScreenKeepsTheRoundedCornersOfItsMedia() throws {
+        let window = try make("ZStack { Media(\"child\").frame(width: 80, height: 80).cornerRadius(40) }.fillWidth().fillHeight().background(\"#ffffff\")")
+        let child = try make("Rect().fill(\"#000000\").fillWidth().fillHeight()")
+        window.embedded = { _ in child }
+        let picture = try XCTUnwrap(TestPNG.decode(film(window, size, 1, steps: 0) { _ in }))
+        XCTAssertEqual([picture.rgb(62, 112).r, picture.rgb(100, 150).r], [255, 0])
+    }
+
     func testANoticeStaysForItsTimeInAWindowThatHasBeenOpenForLonger() throws {
         let window = try make("state shown = false\nVStack { if shown { Media(\"screen:notice\").frame(width: 200, height: 100) } }")
         let notice = try make("state closed = false\non appear() { after(5) { closed = true } }\nText(\"Copied\")")

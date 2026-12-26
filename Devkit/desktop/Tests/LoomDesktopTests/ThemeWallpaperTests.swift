@@ -114,8 +114,8 @@ final class ThemeWallpaperTests: DesktopStageTestCase {
             painter.presentedElements = { way == "in another host" ? [paper] : [] }
             _ = painter.paint(root, size: size, background: .clear)
             XCTAssertNil(painter.themePattern, way)
-            painter.paintLifted(in: area, Radii(), on: Canvas())
-            painter.paintRaised(in: area, Radii(), on: Canvas())
+            painter.paintLifted(on: Canvas())
+            painter.paintRaised(on: Canvas())
             if painter.isPresented(paper) {
                 let presented = RaisedLayer.Presented(element: paper, origin: .zero, isForeground: false, parts: Painter.RaisedParts(), takes: { _ in false })
                 _ = painter.paint(presented, in: area, Radii(), on: Canvas())

@@ -114,9 +114,9 @@ public struct Canvas {
         return canvas
     }
 
-    func moved(_ x: Double, _ y: Double, opacity: Double) -> Canvas {
+    func moved(_ x: Double, _ y: Double, opacity: Double = 1) -> Canvas {
         var canvas = self
-        canvas.t = Affine.translation(x, y).then(t)
+        canvas.t = t.moved(x, y)
         canvas.alpha *= opacity
         return canvas
     }

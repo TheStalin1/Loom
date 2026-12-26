@@ -351,7 +351,7 @@ extension Screen {
 
     func documents(in e: Element) -> [Screen] {
         guard e.kind == .media else { return [] }
-        return shownDocuments[Painter.source(e)].map { [$0] } ?? painter.layers[ObjectIdentifier(e)]?.parts.compactMap { $0.document.flatMap { inLayers[$0.name] } } ?? []
+        return shownDocument(Painter.source(e)).map { [$0] } ?? painter.layers[ObjectIdentifier(e)]?.parts.compactMap { $0.document.flatMap { inLayers[$0.name] } } ?? []
     }
 
     public func betweenFrames(holdingRaised: Bool = false, holdingContent: Bool = false, _ draw: () -> Void) {
@@ -361,13 +361,11 @@ extension Screen {
                 return true
             }
             if let child = lifted[name] {
-                child.betweenFrames(holdingRaised: raised.values.contains { $0.screen === child }) { child.painter.paintLifted(in: rect, radii, on: canvas) }
+                child.betweenFrames(holdingRaised: raised.values.contains { $0.screen === child }) { child.painter.paintLifted(on: canvas) }
                 return true
             }
-            guard let child = shownDocuments[name] else { return false }
-            canvas.clipping(rect, radii) { inner in
-                var inner = inner
-                inner.t = Affine.translation(Double(rect.minX), Double(rect.minY)).then(canvas.t)
+            guard let child = shownDocument(name) else { return false }
+            withChildCanvas(in: rect, radii, on: canvas, inLayer: inLayers[name] != nil) { inner in
                 let root: Element = child.runtime.root, look = child.painter.look(root), bounds = CGRect(origin: .zero, size: rect.size)
                 inner.fill(bounds, child.paintsBackground ? child.background : .clear)
                 child.painter.hold(on: inner)

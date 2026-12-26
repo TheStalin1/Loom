@@ -378,7 +378,7 @@ final class TurnedTests: XCTestCase {
             let session = LoomLayoutSession(document: try LoomCompiler.compile("ZStack { \(view) }.fillWidth().fillHeight()", trust: .app), measurer: type), size = CGSize(width: 100, height: 100)
             let painter = Painter(type: type, images: images, document: session.runtime.document), root = session.layout(in: size)
             painter.holdsRaised = true
-            painter.flightsPaint = { [unowned painter] in painter.paintRaised(in: CGRect(origin: .zero, size: size), Radii(), on: $0) }
+            painter.flightsPaint = { [unowned painter] in painter.paintRaised(on: $0) }
             let shown = try pixels { painter.paint(root, size: size, background: .clear) }
             let green = (0..<100 * 100).filter { shown[$0 * 4 + 1] > 200 && shown[$0 * 4] < 100 && shown[$0 * 4 + 2] < 100 }
             XCTAssertGreaterThan(green.count, 200, turn)
