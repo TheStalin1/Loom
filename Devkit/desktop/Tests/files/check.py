@@ -93,14 +93,22 @@ def serve(command):
     bus = dbus.SessionBus()
     names = [dbus.service.BusName(name, bus) for name in (PORTAL, THUMBNAILER, PREVIEWER)]
     services = [Portal(bus, "/org/freedesktop/portal/desktop"), Thumbnailer(bus, "/org/freedesktop/thumbnails/Thumbnailer1"), Previewer(bus, "/org/gnome/NautilusPreviewer")]
-    loop, codes = GLib.MainLoop(), []
+    loop, codes, errors = GLib.MainLoop(), [], []
 
     def run():
-        codes.append(subprocess.run(command, env=dict(os.environ, LOOM_FILES_SMOKE="1")).returncode)
-        GLib.idle_add(loop.quit)
+        try:
+            codes.append(subprocess.run(command, env=dict(os.environ, LOOM_FILES_SMOKE="1")).returncode)
+        except BaseException as error:
+            errors.append(error)
+        finally:
+            GLib.idle_add(loop.quit)
 
-    threading.Thread(target=run, daemon=True).start()
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
     loop.run()
+    worker.join()
+    if errors:
+        raise errors[0]
     assert codes == [0], codes
     assert Thumbnailer.requests == 1, f"{Thumbnailer.requests} requests, expected 1"
     assert len(Previewer.shown) == 2 and Previewer.shown[0].endswith("Отчёт #1.pdf"), Previewer.shown
