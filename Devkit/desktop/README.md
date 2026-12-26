@@ -794,7 +794,7 @@ sudo apt-get install libwebkit2gtk-4.1-dev
 cd Devkit/webkit && cargo build --release
 ```
 
-The program draws a page off screen and sends the changed pixels. `gpui/src/desktop/webkit.rs` keeps the picture of each page, and `DesktopStage` draws it in the place of the `WebPane`, so Loom can draw over a page and clip it. The pointer, the wheel and the keys go back as events. When the program ends, its pages fail with an error, and the next page starts it again. A page keeps its data in `web` in the data folder of the app.
+The program draws a page off screen and sends the changed pixels. `gpui/src/desktop/webkit.rs` keeps the picture of each page, and `DesktopStage` draws it in the place of the `WebPane`, so Loom can draw over a page and clip it. The pointer, the wheel and the keys go back as events. When the program ends, its pages fail with an error, and the next page starts it again. A page keeps its data where Windows does, in `Web` in the folder named after the id of the app, below `~/.local/share`. Only its user can open that folder. `HostWebViews` moves the folder of an earlier version there.
 
 The popup of a `<select>` is a Loom menu with the chosen row over the field. Input methods and dead keys work as in Loom's own fields: the helper reports the caret of the focused field, the unfinished text is drawn there, and only the finished text goes to the page, so a page gets no `compositionupdate` events.
 

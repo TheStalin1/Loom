@@ -1,9 +1,13 @@
 #![cfg(target_os = "linux")]
 use serde_json::{Value, json};
 use std::{
+    fs::{self, Permissions},
     io::{Read, Write},
     net::TcpListener,
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::OwnedFd,
+        unix::{fs::PermissionsExt, net::UnixStream},
+    },
     process::{Child, Command, Stdio},
     thread,
     time::Duration,
@@ -40,7 +44,9 @@ impl Engine {
         let mut engine = Self { child, stream, seen: Vec::new(), size: (0, 0), pixels: Vec::new(), refused: "refused" };
         engine.until("ready");
         for (name, value) in [("do", json!("open")), ("message", json!("app")), ("store", json!("private")), ("schemes", json!(["app"]))] {
-            open[name] = value;
+            if open[name].is_null() {
+                open[name] = value;
+            }
         }
         engine.send(open);
         engine.send(json!({"do": "size", "width": 200, "height": 160, "scale": 1}));
@@ -193,6 +199,19 @@ fn a_frame_in_a_sandbox_has_no_origin() {
     engine.send(json!({"do": "load", "url": "app://site/first"}));
     let message = engine.wait(|event| event["body"]["from"] == "frame");
     assert_eq!((&message["main"], &message["origin"]), (&json!(false), &Value::Null));
+}
+
+#[test]
+fn only_the_user_can_open_the_folder_of_the_pages() {
+    let folder = std::env::temp_dir().join(format!("loom-pages-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&folder, Permissions::from_mode(0o755)).unwrap();
+    let mut engine = Engine::start(json!({"folder": folder, "store": "shared"}));
+    engine.load("app://site/second");
+    let modes = [folder.clone(), folder.join("shared")].map(|path| fs::metadata(path).unwrap().permissions().mode() & 0o777);
+    drop(engine);
+    fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(modes, [0o700; 2]);
 }
 
 #[test]

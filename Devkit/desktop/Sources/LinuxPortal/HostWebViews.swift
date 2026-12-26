@@ -7,14 +7,22 @@ import PlatformServices
 public final class HostWebViews: LinuxWebHost {
     public static var makePane: () -> HostWebPane? = { nil }
     private let helper: String
-    private let folder: String
+    let folder: String
 
     init(helper: String, folder: String) { (self.helper, self.folder) = (helper, folder) }
 
-    static func installed(environment: [String: String] = ProcessInfo.processInfo.environment, program: String? = Bundle.main.executablePath) -> HostWebViews? {
+    static func installed(app: String? = nil, data: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0],
+                          environment: [String: String] = ProcessInfo.processInfo.environment, program: String? = Bundle.main.executablePath) -> HostWebViews? {
         let beside = program.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("loom-webkit").path }
         guard let helper = environment["LOOM_WEBKIT"] ?? beside, FileManager.default.isExecutableFile(atPath: helper) else { return nil }
-        return HostWebViews(helper: helper, folder: "\(HostFiles.dataFolders(environment)[0])/\(HostLauncher.applicationID())/web")
+        let folder = data.appendingPathComponent(app ?? "org.telegram.loom.desktop").appendingPathComponent("Web")
+        let earlier = data.appendingPathComponent(HostLauncher.applicationID(HostLauncher.desktopFile(environment: environment))).appendingPathComponent("web")
+        if app != nil, FileManager.default.fileExists(atPath: earlier.path), !FileManager.default.fileExists(atPath: folder.path) {
+            try? FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try? FileManager.default.moveItem(at: earlier, to: folder)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        }
+        return HostWebViews(helper: helper, folder: folder.path)
     }
 
     private lazy var hasStarted = HostWebEngine.shared.start(helper)

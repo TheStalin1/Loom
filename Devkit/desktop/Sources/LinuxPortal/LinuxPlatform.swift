@@ -144,7 +144,7 @@ public final class LinuxPlatform: HostServices {
         portal.map { PortalCapturePermissions(bus: $0) } ?? CapturePermissionsWithoutPortal(camera: base)
     }
 
-    @discardableResult public static func install(searchProvider: (busName: String, objectPath: String)? = nil) -> Bool {
+    @discardableResult public static func install(app: String? = nil, searchProvider: (busName: String, objectPath: String)? = nil) -> Bool {
         if let platform = Platform.current as? LinuxPlatform, platform.reconfigureSearch(searchProvider) { return true }
         let portal = HostPortalBus.connect()
         let notifications = HostNotificationBus.connect()
@@ -161,7 +161,7 @@ public final class LinuxPlatform: HostServices {
         loom_host_identify(HostLauncher.applicationID())
         LinuxPlatform.idle = idle
         loom_input_observe { LinuxPlatform.idle?.inputReceived() }
-        let platform = LinuxPlatform(portal: portal, notifications: notifications, monitors: monitors, idle: idle, media: media, status: status, launcher: launcher, sounds: HostSounds(), secrets: secrets, keyboard: keyboard, previewer: previewer, clipboard: clipboard, fprint: fprint, session: LinuxSessionBus(host: HostSessionBus.shared), web: HostWebViews.installed(), shortcuts: globalShortcuts(),
+        let platform = LinuxPlatform(portal: portal, notifications: notifications, monitors: monitors, idle: idle, media: media, status: status, launcher: launcher, sounds: HostSounds(), secrets: secrets, keyboard: keyboard, previewer: previewer, clipboard: clipboard, fprint: fprint, session: LinuxSessionBus(host: HostSessionBus.shared), web: HostWebViews.installed(app: app), shortcuts: globalShortcuts(),
                                      assistive: HostAssistive(announce: { _, text in HostMainQueue.async { speak(text) } }), screenCast: portal,
                                      permissions: capturePermissions(portal: portal, base: Platform.current.capturePermissions))
         platform.search = HostSearchBus.install(searchProvider)

@@ -455,6 +455,30 @@ final class WebViewTests: XCTestCase {
         XCTAssertNil(HostWebViews.installed(environment: ["LOOM_WEBKIT": "/nowhere/loom-webkit"]))
     }
 
+    func testThePagesKeepTheirDataInTheFolderOfTheAppAlsoAfterAnUpdate() throws {
+        let files = FileManager.default, data = files.temporaryDirectory.appendingPathComponent("web-folder-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: data) }
+        func folder(_ started: [String: String] = [:], of app: String? = "org.example.App") -> String? {
+            HostWebViews.installed(app: app, data: data, environment: ["LOOM_WEBKIT": "/bin/sh"].merging(started) { $1 })?.folder
+        }
+        let own = data.appendingPathComponent("org.example.App/Web").path
+        XCTAssertEqual(folder(), own)
+        XCTAssertFalse(files.fileExists(atPath: data.path))
+        for name in ["telegram", "org.example.Other"] {
+            try files.createDirectory(at: data.appendingPathComponent(name + "/web"), withIntermediateDirectories: true)
+            try Data(name.utf8).write(to: data.appendingPathComponent(name + "/web/cookies"))
+        }
+        XCTAssertEqual(folder(of: nil), data.appendingPathComponent("org.telegram.loom.desktop/Web").path)
+        XCTAssertTrue(files.fileExists(atPath: data.appendingPathComponent("telegram/web").path))
+        for started in [[:], ["FLATPAK_ID": "org.example.Other"]] {
+            XCTAssertEqual(folder(started), own)
+            XCTAssertEqual(files.contents(atPath: own + "/cookies"), Data("telegram".utf8))
+            XCTAssertEqual((try files.attributesOfItem(atPath: own)[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        }
+        XCTAssertFalse(files.fileExists(atPath: data.appendingPathComponent("telegram/web").path))
+        XCTAssertTrue(files.fileExists(atPath: data.appendingPathComponent("org.example.Other/web/cookies").path))
+    }
+
     private func browser(showing page: String) throws -> Browser {
         let browser = try Browser()
         browser.load(page)

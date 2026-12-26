@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
+    fs::{self, DirBuilder, Permissions},
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
     rc::Rc,
@@ -137,10 +139,11 @@ fn store(folder: &str, name: &str, pages: &mut Pages) -> WebsiteDataManager {
         .stores
         .entry(name.to_owned())
         .or_insert_with(|| {
+            let _ = DirBuilder::new().recursive(true).mode(0o700).create(&root);
+            let _ = fs::set_permissions(folder, Permissions::from_mode(0o700));
             let path = |kind: &str| root.join(kind).to_string_lossy().into_owned();
             let store = WebsiteDataManager::builder().base_data_directory(path("data")).base_cache_directory(path("cache")).build();
             if let Some(cookies) = store.cookie_manager() {
-                let _ = std::fs::create_dir_all(&root);
                 cookies.set_persistent_storage(&path("cookies"), webkit2gtk::CookiePersistentStorage::Sqlite);
             }
             store
