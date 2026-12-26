@@ -48,25 +48,34 @@ struct RoundedClip {
         let r = radii.map { $0.rounded(.up) }
         let top = rect.minY + CGFloat(max(r.tl, r.tr)), bottom = max(top, rect.maxY - CGFloat(max(r.bl, r.br)))
         var out: [(area: CGRect, isOwn: Bool)] = []
+        out.reserveCapacity(4)
         func add(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat, _ isOwn: Bool) {
-            guard x1 > x0, y1 > y0 else { return }
-            let area = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).intersection(view)
-            if area.width > 0, area.height > 0 { out.append((area, isOwn)) }
+            let left = max(x0, view.minX), top = max(y0, view.minY), right = min(x1, view.maxX), bottom = min(y1, view.maxY)
+            if left < right, top < bottom { out.append((CGRect(x: left, y: top, width: right - left, height: bottom - top), isOwn)) }
         }
         func corner(_ x0: CGFloat, _ x1: CGFloat, _ right: Bool, _ y0: CGFloat, _ y1: CGFloat) {
-            func edge(_ r: CGRect, _ radii: Radii, _ y: CGFloat) -> CGFloat {
-                let inset = CGFloat(right ? Self.inset(y, r, radii.tr, radii.br) : Self.inset(y, r, radii.tl, radii.bl))
-                return right ? -r.maxX + inset : r.minX + inset
-            }
-            var from = max(y0, view.minY), isOwn = false
+            let side: CGFloat = right ? -1 : 1, start = min(x0 * side, x1 * side), limit = max(x0 * side, x1 * side)
+            let bend = CGFloat(right ? max(own.tl, own.bl) : max(own.tr, own.br)), bends = bend > 0 && side * (right ? view.minX : view.maxX) - bend < limit
+            var from = max(y0, view.minY), low = limit, high = limit
             let end = min(y1, view.maxY), step = max(1, ((end - from) / Self.maximumRows).rounded(.up))
-            for y in stride(from: from, to: end, by: step) {
-                let next = edge(view, own, y + 0.5) >= edge(rect, radii, y + 0.5)
-                guard next != isOwn else { continue }
-                add(x0, from, x1, y, isOwn)
-                (from, isOwn) = (y, next)
+            guard from < end else { return }
+            func close(_ y: CGFloat) {
+                let x = side * min(max(high.rounded(), start), limit)
+                add(x0, from, x, y, right)
+                add(x, from, x1, y, !right)
             }
-            add(x0, from, x1, y1, isOwn)
+            for y in stride(from: from, to: end, by: step) {
+                let near = side * Self.edge(rect, radii, right, y + 0.5), isOwn = side * Self.edge(view, own, right, y + 0.5) >= near
+                guard bends || isOwn != (high == start) else { continue }
+                let far = bends ? side * Self.edge(view, own, !right, y + 0.5) : limit
+                let least = isOwn ? start : min(near, far), most = isOwn ? start : max(near, far)
+                if least > high || most < low {
+                    close(y)
+                    (from, low, high) = (y, least, most)
+                }
+                (low, high) = (max(low, least), min(high, most))
+            }
+            close(y1)
         }
         func band(_ left: Double, _ right: Double, _ y0: CGFloat, _ y1: CGFloat) {
             let x0 = rect.minX + CGFloat(left), x1 = max(x0, rect.maxX - CGFloat(right))
@@ -80,11 +89,12 @@ struct RoundedClip {
         return out
     }
 
-    private static func inset(_ y: CGFloat, _ r: CGRect, _ top: Double, _ bottom: Double) -> Double {
-        func arc(_ radius: Double, _ distance: CGFloat) -> Double {
+    private static func edge(_ r: CGRect, _ radii: Radii, _ right: Bool, _ y: CGFloat) -> CGFloat {
+        func arc(_ radius: Double, _ distance: CGFloat) -> CGFloat {
             let left = radius - max(0, Double(distance))
-            return left <= 0 ? 0 : radius - (radius * radius - left * left).squareRoot()
+            return left <= 0 ? 0 : CGFloat(radius - (radius * radius - left * left).squareRoot())
         }
-        return max(arc(top, y - r.minY), arc(bottom, r.maxY - y))
+        let inset = max(arc(right ? radii.tr : radii.tl, y - r.minY), arc(right ? radii.br : radii.bl, r.maxY - y))
+        return right ? r.maxX - inset : r.minX + inset
     }
 }

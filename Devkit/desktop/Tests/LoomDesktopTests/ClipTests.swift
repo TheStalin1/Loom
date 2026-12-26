@@ -139,8 +139,8 @@ final class ClipTests: XCTestCase {
         }
         let clip = RoundedClip(rect: CGRect(x: 10, y: 10, width: 120, height: 100), radii: Radii(20))
         for _ in 0..<300 {
-            let view = CGRect(x: random(0, 1) < 0.5 ? 10 : random(-20, 60).rounded(), y: random(-70, 100).rounded(), width: random(0, 1) < 0.5 ? 120 : random(40, 160).rounded(), height: random(24, 90).rounded())
-            let own = Radii(random(0, 1) < 0.5 ? 0 : random(2, 12)), shape = clip.quad(view, own)
+            let view = CGRect(x: random(0, 1) < 0.5 ? 10 : random(-20, 120).rounded(), y: random(-70, 100).rounded(), width: random(0, 1) < 0.5 ? 120 : random(8, 160).rounded(), height: random(8, 90).rounded())
+            let own = Radii(random(0, 1) < 0.5 ? 0 : random(2, 40)).clamped(view.size), shape = clip.quad(view, own)
             let pieces = shape.isExact ? [] : clip.pieces(view, own)
             for _ in 0..<60 {
                 let p = CGPoint(x: random(10, 129).rounded(.down) + 0.5, y: random(10, 109).rounded(.down) + 0.5)

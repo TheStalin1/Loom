@@ -25,14 +25,8 @@ public struct Radii: Equatable {
             self = clamped(size)
             return
         }
-        self.init()
         let curve = s.corners.fields?["curve"]?.asString
-        isSmooth = curve == "continuous"
-        let fitted = corners.fitted(to: size, proportional: curve == "path")
-        tl = Double(fitted.topLeading)
-        tr = Double(fitted.topTrailing)
-        bl = Double(fitted.bottomLeading)
-        br = Double(fitted.bottomTrailing)
+        self.init(corners.fitted(to: size, proportional: curve == "path"), isSmooth: curve == "continuous")
         isWide = curve == "path" && max(tl, tr, br, bl) > Double(min(size.width, size.height)) / 2 + 0.001
     }
 
@@ -359,10 +353,7 @@ public struct Canvas {
 
     private func masked(_ r: CGRect, _ draw: () -> Void) {
         guard r.width > 0, r.height > 0 else { return }
-        let area = points(r)
-        loom_clip_push(Float(area.left), Float(area.top), Float(area.width), Float(area.height))
-        draw()
-        loom_clip_pop()
+        clipped(to: points(r)) { _ in draw() }
     }
 
     private func cut(_ view: CGRect, _ radii: Radii, _ ink: Ink, _ g: Gradient? = nil, _ border: Double = 0, _ borderInk: Ink = .clear, by clips: ArraySlice<RoundedClip>) {
@@ -708,9 +699,7 @@ public struct Canvas {
                 loom_round_end(Float(area.left), Float(area.top), Float(area.width), Float(area.height), Float(corners.tl), Float(corners.tr), Float(corners.br), Float(corners.bl), corners.isSmooth)
             }
         }
-        loom_clip_push(Float(area.left), Float(area.top), Float(area.width), Float(area.height))
-        body(self)
-        loom_clip_pop()
+        clipped(to: area, body)
     }
 
     func rounding(_ rect: CGRect, _ radii: Radii) -> [RoundedClip] {
