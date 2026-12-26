@@ -29,10 +29,19 @@ enum Content {
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     Block([f32; 4], f32, u32),
+    Gradient([f32; 4], f32, u32, u32, Option<u32>),
+    Shadow([f32; 4], u32),
     Line([f32; 4], u32),
     Cut([f32; 4]),
     Faded,
     Mixed([f32; 4], u32),
+    RoundOpen,
+    RoundClose([f32; 4], f32),
+    FadeOpen,
+    FadeClose(f32),
+    GroupOpen([f32; 4]),
+    GroupClose(f32),
+    Wheel(f32, f32),
 }
 
 thread_local! {
@@ -59,9 +68,19 @@ fn wheel(x: f32, y: f32, time: f64, every: f64, colors: &[u32]) {
     }
 }
 
-fn show(part: &Part) {
+fn show(part: &Part, time: f64) {
     match *part {
         Part::Block([x, y, w, h], radius, color) => loom_quad(x, y, w, h, radius, radius, radius, radius, color, 0., 0),
+        Part::Gradient([x, y, w, h], angle, a, b, c) => {
+            loom_gradient(angle);
+            loom_gradient_stop(0., a);
+            if let Some(mid) = c {
+                loom_gradient_stop(0.5, mid);
+            }
+            loom_gradient_stop(1., b);
+            loom_quad(x, y, w, h, 2., 2., 2., 2., 0, 0., 0);
+        }
+        Part::Shadow([x, y, w, h], color) => loom_shadow(x, y, w, h, 4., 4., 4., 4., 0., 2., 8., 0., false, color),
         Part::Line([x, y, w, h], color) => {
             loom_path_begin();
             loom_path_move(x, y);
@@ -84,6 +103,21 @@ fn show(part: &Part) {
             loom_blend(1, false);
             loom_quad(x, y, w, h, 0., 0., 0., 0., color, 0., 0);
         }
+        Part::RoundOpen => loom_round_begin(),
+        Part::RoundClose([x, y, w, h], radius) => loom_round_end(x, y, w, h, radius, radius, radius, radius, false),
+        Part::FadeOpen => {
+            assert!(loom_fade_begin());
+        }
+        Part::FadeClose(opacity) => {
+            assert!(loom_fade_end(opacity));
+        }
+        Part::GroupOpen([x, y, w, h]) => {
+            assert!(loom_group_begin(x, y, w, h, true));
+        }
+        Part::GroupClose(opacity) => {
+            assert!(loom_group_end(1, opacity));
+        }
+        Part::Wheel(x, y) => wheel(x, y, time, EVERY, &COLORS),
     }
 }
 
@@ -173,7 +207,7 @@ extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
             loom_path_stroke(COLORS[turn] & 0xffffff00 | 0x40, 3.3, 1, 1);
         }
         Content::Gone => {}
-        Content::Parts => PARTS.with_borrow(|parts| parts.iter().for_each(show)),
+        Content::Parts => PARTS.with_borrow(|parts| parts.iter().for_each(|part| show(part, time))),
     }
     if !PLAYED.get() {
         let every = if content == Content::Two { 0.01 } else { EVERY };
@@ -488,4 +522,345 @@ fn a_changed_part_shows_what_a_whole_frame_shows() {
         }
     }
     assert!(kept > 60, "{kept}");
+}
+
+fn whole_at(parts: &[Part], scale: f32, time: f64) -> Vec<u8> {
+    PARTS.set(parts.to_vec());
+    fresh(Content::Parts, scale, time)
+}
+
+#[test]
+fn a_blinking_block_inside_a_rounded_or_faded_group_paints_only_itself() {
+    let _guard = exclusive();
+    let background: Vec<Part> = (0..60).map(|at| Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 12., 9., 9.], 2., 0x3390ec80)).collect();
+    let cases: [(&str, Vec<Part>, Vec<Part>); 3] = [
+        (
+            "round",
+            vec![
+                Part::RoundOpen,
+                Part::Line([8., 8., 64., 44.], 0x40c0ffff),
+                Part::Block([14., 14., 52., 32.], 0., 0x203040ff),
+            ],
+            vec![Part::Block([50., 22., 10., 10.], 2., 0xffffff60), Part::RoundClose([8., 8., 72., 48.], 12.)],
+        ),
+        (
+            "faded",
+            vec![
+                Part::FadeOpen,
+                Part::Block([10., 10., 50., 36.], 4., 0x208020ff),
+                Part::Block([26., 16., 44., 30.], 4., 0x802020ff),
+            ],
+            vec![Part::FadeClose(0.65)],
+        ),
+        (
+            "grouped",
+            vec![
+                Part::GroupOpen([8., 8., 72., 48.]),
+                Part::Block([12., 12., 56., 36.], 4., 0x224466ff),
+            ],
+            vec![Part::GroupClose(0.75)],
+        ),
+    ];
+    for scale in [1., 2.] {
+        for (name, open, close) in &cases {
+            let scene = |shown: bool| {
+                let mut parts = background.clone();
+                parts.extend_from_slice(open);
+                if shown {
+                    parts.push(Part::Block([30., 24., 2., 14.], 0., 0xff0000ff));
+                }
+                parts.extend_from_slice(close);
+                parts
+            };
+            let shots = [false, true].map(|shown| whole(&scene(shown), scale));
+            assert_ne!(shots[0], shots[1], "{name} at {scale} visibly blinks");
+            PARTS.set(scene(false));
+            let mut stand = Stand::new(Content::Parts, scale);
+            let mut counts = Vec::new();
+            for blink in 0..8 {
+                let shown = blink % 2 == 0;
+                counts.push(stand.change(&scene(shown)));
+                assert!(stand.pixels() == shots[usize::from(shown)], "{name} at {scale}, blink {blink}");
+            }
+            assert!(counts[1..].iter().all(|&count| count <= 2), "{name} at {scale}: {counts:?}");
+            stand.tick(RequestFrameOptions { force_render: true, ..Default::default() });
+            assert!(stand.pixels() == shots[0], "{name} at {scale}, force_render");
+            stand.change(&scene(true));
+            assert!(stand.pixels() == shots[1], "{name} at {scale}, after force_render");
+        }
+    }
+}
+
+#[test]
+fn two_far_apart_changes_keep_the_middle_including_effects() {
+    let _guard = exclusive();
+    let middle: Vec<Part> = (0..64)
+        .map(|at| match at {
+            20 => Part::Faded,
+            40 => Part::Mixed([20., 40., 30., 24.], 0xff8080ff),
+            50 => Part::Cut([40., 20., 24., 18.]),
+            _ => Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 11., 9., 9.], 2., 0x3390ec80),
+        })
+        .collect();
+    let build = |timer_on: bool, caret_on: bool| {
+        let timer = if timer_on { 0x34c759ff } else { 0xffcc00ff };
+        let mut parts = vec![
+            Part::Block([4., 4., 10., 10.], 2., 0x223344ff),
+            Part::Block([18., 4., 10., 10.], 2., timer),
+        ];
+        parts.extend_from_slice(&middle);
+        if caret_on {
+            parts.push(Part::Block([96., 70., 2., 14.], 0., 0xff0000ff));
+        }
+        parts.push(Part::Block([102., 70., 10., 10.], 2., 0x556677ff));
+        parts
+    };
+    for scale in [1., 2.] {
+        let shots = [
+            whole(&build(false, false), scale),
+            whole(&build(false, true), scale),
+            whole(&build(true, false), scale),
+            whole(&build(true, true), scale),
+        ];
+        let shot = |timer_on: bool, caret_on: bool| &shots[usize::from(timer_on) * 2 + usize::from(caret_on)];
+        PARTS.set(build(false, false));
+        let mut stand = Stand::new(Content::Parts, scale);
+        let simultaneous: Vec<usize> = (0..8)
+            .map(|step| {
+                let on = step % 2 == 0;
+                let count = stand.change(&build(on, on));
+                assert!(stand.pixels() == *shot(on, on), "simultaneous scale {scale}, step {step}");
+                count
+            })
+            .collect();
+        assert!(simultaneous[1..].iter().all(|&count| count <= 3), "simultaneous scale {scale}: {simultaneous:?}");
+        stand.tick(RequestFrameOptions { force_render: true, ..Default::default() });
+        assert!(stand.pixels() == *shot(false, false), "scale {scale}, force_render");
+
+        PARTS.set(build(false, false));
+        let mut alt = Stand::new(Content::Parts, scale);
+        let (mut timer_on, mut caret_on) = (false, false);
+        let alternating: Vec<usize> = (0..10)
+            .map(|step| {
+                if step % 2 == 0 {
+                    caret_on = !caret_on;
+                } else {
+                    timer_on = !timer_on;
+                }
+                let count = alt.change(&build(timer_on, caret_on));
+                assert!(alt.pixels() == *shot(timer_on, caret_on), "alternating scale {scale}, step {step}");
+                count
+            })
+            .collect();
+        assert!(alternating[2..].iter().all(|&count| count <= 3), "alternating scale {scale}: {alternating:?}");
+    }
+}
+
+#[test]
+fn a_blinking_block_beside_a_spinning_wheel_reuses_the_rest() {
+    let _guard = exclusive();
+    let still: Vec<Part> = (0..64)
+        .map(|at| match at {
+            30 => Part::Faded,
+            45 => Part::Mixed([30., 30., 24., 20.], 0x80ff80ff),
+            _ => Part::Block([(at % 10) as f32 * 11., 28. + (at / 10) as f32 * 9., 8., 7.], 2., 0x3390ec80),
+        })
+        .collect();
+    let build = |caret: bool| {
+        let mut parts = vec![Part::Wheel(10., 8.)];
+        parts.extend_from_slice(&still);
+        if caret {
+            parts.push(Part::Block([96., 70., 2., 14.], 0., 0xff0000ff));
+        }
+        parts.push(Part::Block([102., 70., 10., 10.], 2., 0x556677ff));
+        parts
+    };
+    for scale in [1., 2.] {
+        let spin_shots: Vec<Vec<u8>> = (1..=6).map(|step| whole_at(&build(step % 2 == 0), scale, moment(step))).collect();
+        let blink_shots: Vec<Vec<u8>> = (1..=6).map(|step| whole_at(&build(step % 2 == 1), scale, moment(step))).collect();
+        PARTS.set(build(false));
+        let mut stand = Stand::new(Content::Parts, scale);
+        let mut counts = Vec::new();
+        for step in 1..=6 {
+            let t = moment(step);
+            let before = painted_items();
+            stand.pass(t);
+            let spin_painted = painted_items() - before;
+            assert!(stand.pixels() == spin_shots[step as usize - 1], "spin {step} at {scale}");
+            let blink_to = step % 2 == 1;
+            let blink_painted = stand.change(&build(blink_to));
+            assert!(stand.pixels() == blink_shots[step as usize - 1], "blink {step} at {scale}");
+            counts.push((spin_painted, blink_painted));
+        }
+        assert!(counts[1..].iter().all(|&(spin, blink)| spin <= 7 && blink <= 7), "scale {scale}: {counts:?}");
+    }
+}
+
+#[test]
+fn a_changing_gradient_keeps_later_gradients_cached() {
+    let _guard = exclusive();
+    let prefix: Vec<Part> = (0..25).map(|at| Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 10., 9., 8.], 2., 0x3390ec80)).collect();
+    let suffix: Vec<Part> = (0..40)
+        .map(|at| {
+            if at % 5 == 0 {
+                Part::Gradient([(at % 8) as f32 * 13., 34. + (at / 8) as f32 * 11., 11., 9.], 90., 0xff5500ff, 0x0055ffff, None)
+            } else {
+                Part::Block([(at % 8) as f32 * 13., 34. + (at / 8) as f32 * 11., 11., 9.], 2., 0x22558880)
+            }
+        })
+        .collect();
+    let build = |mode: usize| {
+        let mut parts = prefix.clone();
+        match mode {
+            0 => parts.push(Part::Gradient([20., 22., 20., 10.], 0., 0xff0000ff, 0x00ff00ff, None)),
+            1 => parts.push(Part::Gradient([20., 22., 20., 10.], 0., 0x0000ffff, 0xffff00ff, Some(0xff00ffff))),
+            _ => {}
+        }
+        parts.extend_from_slice(&suffix);
+        parts
+    };
+    for scale in [1., 2.] {
+        let shots = [0, 1, 2].map(|mode| whole(&build(mode), scale));
+        assert_ne!(shots[0], shots[1]);
+        assert_ne!(shots[1], shots[2]);
+        PARTS.set(build(2));
+        let mut stand = Stand::new(Content::Parts, scale);
+        let counts: Vec<usize> = (0..9)
+            .map(|step| {
+                let mode = step % 3;
+                let count = stand.change(&build(mode));
+                assert!(stand.pixels() == shots[mode], "scale {scale}, step {step}");
+                count
+            })
+            .collect();
+        assert!(counts[1..].iter().all(|&count| count <= 2), "scale {scale}: {counts:?}");
+        stand.tick(RequestFrameOptions { force_render: true, ..Default::default() });
+        assert!(stand.pixels() == shots[2], "scale {scale}, force_render");
+        stand.change(&build(0));
+        assert!(stand.pixels() == shots[0], "scale {scale}, after force_render");
+    }
+}
+
+#[test]
+fn an_occluded_background_stays_skipped_during_partial_steps() {
+    let _guard = exclusive();
+    let hidden: Vec<Part> = (0..80).map(|at| Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 10., 9., 8.], 2., 0x3390ecff)).collect();
+    let foreground: Vec<Part> = (0..12).map(|at| Part::Block([6. + (at % 6) as f32 * 16., 10. + (at / 6) as f32 * 24., 12., 12.], 2., 0x44aa88ff)).collect();
+    let build = |shown: bool| {
+        let mut parts = hidden.clone();
+        parts.push(Part::Block([0., 0., 120., 90.], 0., 0x101820ff));
+        parts.extend_from_slice(&foreground);
+        if shown {
+            parts.push(Part::Block([50., 50., 2., 14.], 0., 0xff0000ff));
+        }
+        parts
+    };
+    for scale in [1., 2.] {
+        let shots = [false, true].map(|shown| whole(&build(shown), scale));
+        assert_ne!(shots[0], shots[1]);
+        PARTS.set(build(false));
+        let mut stand = Stand::new(Content::Parts, scale);
+        let counts: Vec<usize> = (0..6)
+            .map(|blink| {
+                let shown = blink % 2 == 0;
+                let count = stand.change(&build(shown));
+                assert!(stand.pixels() == shots[usize::from(shown)], "scale {scale}, blink {blink}");
+                count
+            })
+            .collect();
+        assert!(counts[0] < 30 && counts[1..].iter().all(|&count| count <= 2), "scale {scale}: {counts:?}");
+    }
+}
+
+#[test]
+fn a_blinking_cover_after_a_shadow_updates_the_shadow_mask() {
+    let _guard = exclusive();
+    let base: Vec<Part> = (0..60).map(|at| Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 12., 9., 9.], 2., 0x3390ec80)).collect();
+    let build = |covered: bool| {
+        let mut parts = base.clone();
+        parts.push(Part::Shadow([24., 24., 40., 30.], 0x000000b0));
+        if covered {
+            parts.push(Part::Block([24., 24., 40., 30.], 4., 0xffffffff));
+        }
+        parts
+    };
+    for scale in [1., 2.] {
+        let shots = [false, true].map(|covered| whole(&build(covered), scale));
+        assert_ne!(shots[0], shots[1]);
+        PARTS.set(build(false));
+        let mut stand = Stand::new(Content::Parts, scale);
+        let counts: Vec<usize> = (0..6)
+            .map(|step| {
+                let covered = step % 2 == 0;
+                let count = stand.change(&build(covered));
+                assert!(stand.pixels() == shots[usize::from(covered)], "scale {scale}, step {step}");
+                count
+            })
+            .collect();
+        assert!(counts[1..].iter().all(|&count| count <= 2), "scale {scale}: {counts:?}");
+    }
+}
+
+#[test]
+fn randomized_in_group_gradient_and_dual_edits_match_whole_frames() {
+    let _guard = exclusive();
+    let mut seed = 0x517c_c1b7_u32;
+    let mut next = move |most: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % most
+    };
+    let mut plain_part = move || {
+        let mut at = |most: u32| next(most) as f32;
+        let area = [at(96), at(66), 4. + at(24), 4. + at(20)];
+        let color = next(0xffffff) << 8 | [0xff, 0xff, 0x80][next(3) as usize];
+        let other = next(0xffffff) << 8 | 0xff;
+        match next(6) {
+            0 => Part::Gradient(area, [0., 90., 180.][next(3) as usize], color, other, (next(2) == 0).then_some(0x4080c0ff)),
+            1 => Part::Shadow(area, 0x00000090),
+            2 => Part::Line(area, color),
+            _ => Part::Block(area, [0., 2., 6.][next(3) as usize], color),
+        }
+    };
+    for scale in [1., 1.5, 2.] {
+        let mut parts = vec![Part::RoundOpen, Part::Line([6., 6., 80., 56.], 0x4090ffff)];
+        for _ in 0..24 {
+            parts.push(plain_part());
+        }
+        parts.push(Part::Faded);
+        for _ in 0..24 {
+            parts.push(plain_part());
+        }
+        parts.push(Part::RoundClose([6., 6., 108., 78.], 10.));
+        PARTS.set(parts.clone());
+        let mut stand = Stand::new(Content::Parts, scale);
+        let mut kept = 0usize;
+        let mut history = Vec::new();
+        for step in 0..100 {
+            let early = 2 + (step % 4);
+            let late = parts.len() - 4 - (step % 3);
+            parts[early] = plain_part();
+            if step % 3 == 0 {
+                parts.insert(late, plain_part());
+            } else if step % 3 == 1 && parts.len() > 54 {
+                parts.remove(late);
+            } else {
+                parts[late] = plain_part();
+            }
+            let count = stand.change(&parts);
+            if count < parts.len() / 2 {
+                kept += 1;
+            }
+            if step % 15 == 0 {
+                stand.tick(RequestFrameOptions { force_render: true, ..Default::default() });
+            }
+            history.push((parts.clone(), stand.pixels()));
+        }
+        drop(stand);
+        for (step, (parts, pixels)) in history.into_iter().enumerate() {
+            assert!(pixels == whole(&parts, scale), "scale {scale}, step {step}");
+        }
+        assert!(kept > 50, "scale {scale}: kept only {kept}");
+    }
 }

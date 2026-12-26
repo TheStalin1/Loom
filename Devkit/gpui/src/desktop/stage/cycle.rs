@@ -1,4 +1,4 @@
-use super::{Fill, Frame, Group, Item, Outline, Scene, Shape, Stage, stage};
+use super::{Fill, Frame, Group, Item, Outline, Scene, Shape, Stage, Stop, stage, visible_tail};
 use crate::desktop::{group, panes, window::staged_at};
 use gpui::{AnyElement, App, AppContext, Bounds, Context, Entity, Hsla, IntoElement, Pixels, Render, StyleRefinement, Styled, Window, canvas, rgba};
 use safer_ffi::prelude::*;
@@ -6,6 +6,10 @@ use std::ops::Range;
 
 const NEAR: usize = 16;
 const LONGEST: usize = 64;
+const MAX_TURNING: usize = 8;
+const MAX_SHIFT: usize = 8;
+const MAX_GAP: usize = 16;
+const MIN_STILL: usize = 4;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Cycle {
@@ -129,14 +133,8 @@ impl Scene {
         Self { frame: self.frame.clone(), cursor: self.cursor, time }
     }
 
-    fn shared(&self, other: &Self) -> Option<(usize, usize)> {
-        if !self.cycles().is_empty() || !other.cycles().is_empty() || self.stops() != other.stops() {
-            return None;
-        }
-        let (items, others) = (self.items(), other.items());
-        let head = items.iter().zip(others).take_while(|(a, b)| a == b).count();
-        let tail = items[head..].iter().rev().zip(others[head..].iter().rev()).take_while(|(a, b)| a == b).count();
-        Some((head.saturating_sub(1), tail))
+    fn visible_start(&self, scale: f32) -> usize {
+        self.frame.as_deref().map_or(0, |frame| frame.items.len() - visible_tail(&frame.items, frame.viewport, scale).len())
     }
 
     fn turning(&self) -> Vec<Range<usize>> {
@@ -151,6 +149,349 @@ impl Scene {
     }
 }
 
+fn is_plain_shape(shape: &Shape) -> bool {
+    match shape {
+        Shape::Quad(..) | Shape::Shadow(..) | Shape::Path(..) | Shape::Text(..) | Shape::Image(_) | Shape::Specks(_) => true,
+        Shape::Masked(inner, _) => is_plain_shape(inner),
+        _ => false,
+    }
+}
+
+fn is_plain(item: &Item) -> bool {
+    is_plain_shape(&item.shape)
+}
+
+fn may_hide(item: &Item) -> bool {
+    matches!(&item.shape, Shape::Quad(_, _, Fill::Solid(color), ..) if color.a >= 1.)
+        || matches!(&item.shape, Shape::Image(draw) if draw.opacity >= 1.)
+}
+
+fn needs_next(items: &[Item], start: usize, end: usize) -> bool {
+    end > start
+        && ((start == 0 && end == 1) || matches!(&items[end - 1].shape, Shape::Shadow(_, _, shadow) if !shadow.inset))
+}
+
+#[derive(Clone, Copy)]
+struct Diff<'a> {
+    old: &'a [Item],
+    old_stops: &'a [Stop],
+    new: &'a [Item],
+    new_stops: &'a [Stop],
+    same_stops: bool,
+}
+
+impl<'a> Diff<'a> {
+    fn new(shown: &'a Scene, scene: &'a Scene) -> Self {
+        let (old_stops, new_stops) = (shown.stops(), scene.stops());
+        Self { old: shown.items(), old_stops, new: scene.items(), new_stops, same_stops: old_stops == new_stops }
+    }
+
+    fn fill_eq(self, a: &Fill, b: &Fill) -> bool {
+        match (a, b) {
+            (Fill::Gradient { angle: a1, start: s1, len: l1 }, Fill::Gradient { angle: a2, start: s2, len: l2 }) => {
+                a1 == a2
+                    && l1 == l2
+                    && self.old_stops.get(*s1 as usize..*s1 as usize + usize::from(*l1))
+                        == self.new_stops.get(*s2 as usize..*s2 as usize + usize::from(*l2))
+            }
+            _ => a == b,
+        }
+    }
+
+    fn shape_eq(self, a: &Shape, b: &Shape) -> bool {
+        match (a, b) {
+            (Shape::Quad(b1, r1, f1, e1, c1), Shape::Quad(b2, r2, f2, e2, c2)) => {
+                b1 == b2 && r1 == r2 && e1 == e2 && c1 == c2 && self.fill_eq(f1, f2)
+            }
+            (Shape::Path(o1, f1), Shape::Path(o2, f2)) => o1 == o2 && self.fill_eq(f1, f2),
+            (Shape::Blend(m1, b1, r1, f1), Shape::Blend(m2, b2, r2, f2)) => {
+                m1 == m2 && b1 == b2 && r1 == r2 && self.fill_eq(f1, f2)
+            }
+            (Shape::Masked(s1, m1), Shape::Masked(s2, m2)) => m1 == m2 && self.shape_eq(s1, s2),
+            _ => a == b,
+        }
+    }
+
+    fn items_eq(self, a: &Item, b: &Item) -> bool {
+        if self.same_stops {
+            a == b
+        } else {
+            a.clip == b.clip && a.curve == b.curve && self.shape_eq(&a.shape, &b.shape)
+        }
+    }
+
+    fn eq(self, i: usize, j: usize) -> bool {
+        self.items_eq(&self.old[i], &self.new[j])
+    }
+
+    fn slice_eq(self, old_range: Range<usize>, new_range: Range<usize>) -> bool {
+        if self.same_stops {
+            self.old[old_range] == self.new[new_range]
+        } else {
+            old_range.len() == new_range.len()
+                && self.old[old_range].iter().zip(&self.new[new_range]).all(|(a, b)| self.items_eq(a, b))
+        }
+    }
+
+    fn lookahead_ok(self, old_s: usize, old_e: usize, new_e: usize) -> bool {
+        if !needs_next(self.old, old_s, old_e) {
+            return true;
+        }
+        let next = (self.old.get(old_e), self.new.get(new_e));
+        if old_s == 0 && old_e == 1 {
+            return match next {
+                (None, None) => true,
+                (Some(a), Some(b)) => self.items_eq(a, b),
+                _ => false,
+            };
+        }
+        match next {
+            (None, None) => true,
+            (Some(a), None) => !may_hide(a),
+            (None, Some(b)) => !may_hide(b),
+            (Some(a), Some(b)) => (!may_hide(a) && !may_hide(b)) || self.items_eq(a, b),
+        }
+    }
+
+    fn find_interior(self, old_range: Range<usize>, bounds: Range<usize>, expected: usize, scene: &Scene) -> Option<usize> {
+        let len = old_range.len();
+        let check = |cand: usize| -> bool {
+            if cand < bounds.start || cand > bounds.end {
+                return false;
+            }
+            if len > 0 && (!self.eq(old_range.start, cand) || !self.eq(old_range.end - 1, cand + len - 1)) {
+                return false;
+            }
+            scene.cycles_in(&(cand..cand + len)).is_empty()
+                && self.slice_eq(old_range.clone(), cand..cand + len)
+                && self.lookahead_ok(old_range.start, old_range.end, cand + len)
+        };
+        let expected = expected.clamp(bounds.start, bounds.end);
+        if check(expected) {
+            return Some(expected);
+        }
+        for delta in 1..=MAX_SHIFT {
+            if let Some(cand) = expected.checked_add(delta) && check(cand) {
+                return Some(cand);
+            }
+            if let Some(cand) = expected.checked_sub(delta) && check(cand) {
+                return Some(cand);
+            }
+        }
+        let from_end = self.new.len().saturating_sub(self.old.len() - old_range.start);
+        check(from_end).then_some(from_end)
+    }
+
+    fn find_sync(self, old_rem: Range<usize>, new_rem: Range<usize>, max_step: usize) -> Option<(usize, usize)> {
+        let matches_run = |so: usize, sn: usize| {
+            let run = MIN_STILL.min(self.old.len() - so).min(self.new.len() - sn);
+            run > 0 && (0..run).all(|k| self.eq(so + k, sn + k))
+        };
+        let end_delta = (old_rem.end as isize - old_rem.start as isize) - (new_rem.end as isize - new_rem.start as isize);
+        for step in 0..=max_step {
+            if step > 0 && !is_plain(&self.new[new_rem.start + step - 1]) {
+                return None;
+            }
+            let sn = new_rem.start + step;
+            if sn == new_rem.end {
+                return Some((old_rem.end, sn));
+            }
+            let base = old_rem.start + step;
+            let check = |so: usize| (so >= old_rem.start && so < old_rem.end && matches_run(so, sn)).then_some((so, sn));
+            if let Some(hit) = check(base) {
+                return Some(hit);
+            }
+            for delta in 1..=MAX_SHIFT {
+                if let Some(hit) = base.checked_add(delta).and_then(check) {
+                    return Some(hit);
+                }
+                if let Some(hit) = base.checked_sub(delta).and_then(check) {
+                    return Some(hit);
+                }
+            }
+            if let Some(target) = (base as isize).checked_add(end_delta).and_then(|v| usize::try_from(v).ok())
+                && let Some(hit) = check(target)
+            {
+                return Some(hit);
+            }
+        }
+        None
+    }
+}
+
+fn reuse(diff: Diff<'_>, scene: &Scene, kept: &Steps) -> Option<Vec<Range<usize>>> {
+    if kept.turning.is_empty() {
+        return (diff.old.len() == diff.new.len()
+            && scene.cycles().is_empty()
+            && diff.slice_eq(0..diff.old.len(), 0..diff.new.len()))
+        .then(Vec::new);
+    }
+    let mut old_stills = Vec::with_capacity(kept.turning.len() + 1);
+    let (mut cursor, mut still_total) = (0usize, 0usize);
+    for range in &kept.turning {
+        if range.start < cursor || range.end < range.start || range.end > diff.old.len() {
+            return None;
+        }
+        old_stills.push(cursor..range.start);
+        still_total += range.start - cursor;
+        cursor = range.end;
+    }
+    old_stills.push(cursor..diff.old.len());
+    still_total += diff.old.len() - cursor;
+    let turning_total = diff.new.len().checked_sub(still_total)?;
+    if turning_total * 4 > diff.new.len() {
+        return None;
+    }
+    let head = old_stills[0].end;
+    let tail_len = old_stills.last()?.len();
+    let tail_start = diff.new.len() - tail_len;
+    if head > tail_start
+        || !scene.cycles_in(&(0..head)).is_empty()
+        || !scene.cycles_in(&(tail_start..diff.new.len())).is_empty()
+        || !diff.slice_eq(0..head, 0..head)
+        || !diff.lookahead_ok(0, head, head)
+        || !diff.slice_eq(diff.old.len() - tail_len..diff.old.len(), tail_start..diff.new.len())
+    {
+        return None;
+    }
+    let mut new_turning = Vec::with_capacity(kept.turning.len());
+    let (mut prev_new_end, mut prev_old_end) = (head, head);
+    let mut rem_still = still_total - head - tail_len;
+    for old_still in &old_stills[1..old_stills.len() - 1] {
+        let len = old_still.len();
+        rem_still -= len;
+        let max_s = tail_start.checked_sub(len + rem_still)?;
+        if prev_new_end > max_s {
+            return None;
+        }
+        let expected = prev_new_end.saturating_add(old_still.start - prev_old_end);
+        let cand = diff.find_interior(old_still.clone(), prev_new_end..max_s, expected, scene)?;
+        if !diff.new[prev_new_end..cand].iter().all(is_plain) {
+            return None;
+        }
+        new_turning.push(prev_new_end..cand);
+        prev_new_end = cand + len;
+        prev_old_end = old_still.end;
+    }
+    if !diff.new[prev_new_end..tail_start].iter().all(is_plain) {
+        return None;
+    }
+    new_turning.push(prev_new_end..tail_start);
+    Some(new_turning)
+}
+
+fn map_point(matches: &[(Range<usize>, Range<usize>)], index: usize, is_end: bool, new_len: usize) -> usize {
+    let mut prev_new_end = 0;
+    for (old_r, new_r) in matches {
+        if index < old_r.start {
+            return if is_end { new_r.start } else { prev_new_end };
+        }
+        if index <= old_r.end {
+            return new_r.start + (index - old_r.start);
+        }
+        prev_new_end = new_r.end;
+    }
+    if is_end { new_len } else { prev_new_end }
+}
+
+fn normalize_turning(new: &[Item], mut spans: Vec<Range<usize>>, cycles: &[Range<usize>]) -> Option<Vec<Range<usize>>> {
+    let max_turning = MAX_TURNING.max(cycles.len());
+    spans.extend(cycles.iter().cloned());
+    spans.sort_unstable_by_key(|range| (range.start, range.end));
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(spans.len());
+    for mut range in spans {
+        let prev_end = merged.last().map_or(0, |last| last.end);
+        if range.start > prev_end && needs_next(new, prev_end, range.start) {
+            range.start -= 1;
+        }
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            Some(last) if range.start - last.end < NEAR && new[last.end..range.start].iter().all(is_plain) => {
+                last.end = last.end.max(range.end);
+            }
+            _ => merged.push(range),
+        }
+    }
+    let total: usize = merged.iter().map(Range::len).sum();
+    if merged.len() > max_turning
+        || total * 4 > new.len()
+        || !merged.iter().all(|range| new[range.clone()].iter().all(is_plain))
+    {
+        return None;
+    }
+    Some(merged)
+}
+
+fn diff_turning(diff: Diff<'_>, scene: &Scene, kept: Option<&Steps>) -> Option<Vec<Range<usize>>> {
+    let head = (0..diff.old.len().min(diff.new.len())).take_while(|&i| diff.eq(i, i)).count();
+    let tail = (0..(diff.old.len() - head).min(diff.new.len() - head))
+        .take_while(|&k| diff.eq(diff.old.len() - 1 - k, diff.new.len() - 1 - k))
+        .count();
+    let (old_end, new_end) = (diff.old.len() - tail, diff.new.len() - tail);
+    let limit = diff.new.len() / 4;
+    let mut spans: Vec<Range<usize>> = Vec::new();
+    let mut matches: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+    if head > 0 {
+        matches.push((0..head, 0..head));
+    }
+    if head < old_end || head < new_end {
+        if new_end - head <= limit && diff.new[head..new_end].iter().all(is_plain) {
+            spans.push(head..new_end);
+        } else {
+            let (mut oi, mut ni, mut used) = (head, head, 0usize);
+            while oi < old_end || ni < new_end {
+                let (run_o, run_n) = (oi, ni);
+                while oi < old_end && ni < new_end && diff.eq(oi, ni) {
+                    oi += 1;
+                    ni += 1;
+                }
+                if oi > run_o {
+                    matches.push((run_o..oi, run_n..ni));
+                }
+                if oi == old_end && ni == new_end {
+                    break;
+                }
+                if spans.len() >= MAX_TURNING {
+                    return None;
+                }
+                let rem = limit.saturating_sub(used);
+                if oi == old_end {
+                    if new_end - ni > rem || !diff.new[ni..new_end].iter().all(is_plain) {
+                        return None;
+                    }
+                    spans.push(ni..new_end);
+                    break;
+                }
+                if ni == new_end {
+                    spans.push(ni..ni);
+                    break;
+                }
+                let max_step = rem.min(MAX_GAP).min(new_end - ni);
+                let (sync_o, sync_n) = diff.find_sync(oi..old_end, ni..new_end, max_step)?;
+                used += sync_n - ni;
+                spans.push(ni..sync_n);
+                (oi, ni) = (sync_o, sync_n);
+            }
+        }
+    }
+    if tail > 0 {
+        matches.push((old_end..diff.old.len(), new_end..diff.new.len()));
+    }
+    let cycle_ranges = scene.turning();
+    if let Some(kept) = kept && !kept.turning.is_empty() {
+        let mut combined = spans.clone();
+        for range in &kept.turning {
+            let start = map_point(&matches, range.start, false, diff.new.len());
+            let end = map_point(&matches, range.end, true, diff.new.len()).max(start);
+            combined.push(start..end);
+        }
+        if let Some(merged) = normalize_turning(diff.new, combined, &cycle_ranges) {
+            return Some(merged);
+        }
+    }
+    normalize_turning(diff.new, spans, &cycle_ranges)
+}
+
 struct Still {
     scene: Scene,
     items: Range<usize>,
@@ -163,10 +504,15 @@ impl Render for Still {
             |_, _, _| {},
             move |_, _, window, cx| {
                 panes::enter(window);
-                if items.start == 0 {
+                let mut range = items;
+                if range.start == 0 {
                     group::begin_frame();
+                    let skip = scene.visible_start(window.scale_factor());
+                    if skip < range.end {
+                        range.start = skip;
+                    }
                 }
-                scene.paint_items(items, window, cx);
+                scene.paint_items(range, window, cx);
             },
         )
         .size_full()
@@ -184,19 +530,15 @@ impl Steps {
     }
 
     pub fn between(shown: &Scene, scene: &Scene, kept: Option<&Self>, cx: &mut App) -> Option<Self> {
-        let (head, tail) = scene.shared(shown)?;
-        let items = scene.items();
-        let kept = kept.and_then(|kept| Some((kept, kept.turning.first()?.start, shown.items().len() - kept.turning.last()?.end))).filter(|(_, start, rest)| *start <= head && *rest <= tail);
-        let (start, rest) = kept.map_or((head, tail), |(_, start, rest)| (start, rest));
-        let changed = start..items.len() - rest;
-        let is_plain = |item: &Item| matches!(item.shape, Shape::Quad(..) | Shape::Shadow(..) | Shape::Path(..) | Shape::Text(..) | Shape::Image(_) | Shape::Specks(_));
-        if changed.len() * 4 > items.len() || !items[changed.clone()].iter().all(is_plain) || depth_after(&items[..start], 0) > 0 {
+        if scene.items().is_empty() {
             return None;
         }
-        Some(match kept {
-            Some((kept, ..)) => Self { stills: kept.stills.clone(), turning: vec![changed] },
-            None => Self::around(vec![changed], scene, cx),
-        })
+        let diff = Diff::new(shown, scene);
+        if let Some(kept) = kept && let Some(turning) = reuse(diff, scene, kept) {
+            return Some(Self { stills: kept.stills.clone(), turning });
+        }
+        let turning = diff_turning(diff, scene, kept)?;
+        Some(Self::around(turning, scene, cx))
     }
 
     fn around(turning: Vec<Range<usize>>, scene: &Scene, cx: &mut App) -> Self {
