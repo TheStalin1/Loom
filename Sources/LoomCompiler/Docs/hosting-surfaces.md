@@ -56,6 +56,8 @@ For exact parity with a document span carrying `block: true`, pass its padded, o
 
 A host can register exact AppKit fonts for named text styles through `LoomTheme.nativeFonts`. A matching style at its registered size uses the native font and standard-resolution smoothing. Other styles and sizes keep regular Loom font resolution.
 
+On Linux and Windows LoomDesktop draws such a style with the size, weight, design and family of its font, and `LoomFont.named` answers a fixed-pitch name (Menlo, Courier, Mono) with the fixed-pitch font of the system.
+
 ## Editable document text
 
 ### Document text input

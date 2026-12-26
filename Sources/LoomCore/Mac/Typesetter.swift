@@ -45,12 +45,7 @@ public extension LoomFont {
 
     static func loomMonospaced(ofSize size: CGFloat, weight: LoomFontWeight) -> LoomFont {
         if #available(macOS 10.15, *), let font = systemMonospaced(ofSize: size, weight: weight) { return font }
-        return LoomFontFallback.monospaced(
-            bold: weight >= .semibold,
-            named: { named($0, size: size) },
-            fixedPitch: fixedPitch(ofSize: size),
-            system: systemFont(ofSize: size, weight: weight)
-        )
+        return named(weight >= .semibold ? "Menlo-Bold" : "Menlo-Regular", size: size) ?? fixedPitch(ofSize: size) ?? systemFont(ofSize: size, weight: weight)
     }
 
     @available(macOS 10.15, *)

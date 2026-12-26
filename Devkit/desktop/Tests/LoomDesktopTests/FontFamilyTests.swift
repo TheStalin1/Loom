@@ -14,6 +14,22 @@ final class FontFamilyTests: XCTestCase {
         XCTAssertEqual(palette.face(FontSpec(.monospacedSystemFont(ofSize: 17, weight: .regular))).family, Palette.monospaced)
     }
 
+    func testAStyleOfTheAppIsDrawnInItsOwnFont() throws {
+        prepareDesktopText()
+        var theme = LoomTheme(colors: [:], isDark: false)
+        theme.fontFamily = .serif
+        let plain = try Palette(theme), regular = try XCTUnwrap(LoomFont.named("Menlo-Regular", size: 11.5)), bold = try XCTUnwrap(LoomFont.named("CourierNewPS-BoldMT", size: 11.5))
+        theme.nativeFonts = ["title": .systemFont(ofSize: 14, weight: .medium), "address": regular, "address.bold": bold]
+        let palette = try Palette(theme), type = Typesetter(palette: palette, images: try Images(icons: nil, media: nil)), half = "UQBmZSoDVqNkYIHyXwWOLkgW"
+        let faces = [FontSpec(style: "address"), FontSpec(style: "address", weight: "bold"), FontSpec(style: "title"), FontSpec(style: "title", size: 20)].map(palette.face)
+        XCTAssertEqual(faces, [Face(family: Palette.monospaced, size: 11.5, weight: 400), Face(family: Palette.monospaced, size: 11.5, weight: 700),
+                               Face(family: Palette.system, size: 14, weight: 500), Face(family: Palette.serif, size: 20, weight: 600)])
+        let measured = TextQueries(type).again("text.measure", [.string(half), .record(LoomRecord(["name": .string("Menlo-Regular"), "size": .double(11.5)]))])
+        XCTAssertEqual(measured.asList?.first, .double(type.oneLine(half, faces[0]).size.width.rounded(.up)))
+        XCTAssertFalse(palette.hasFonts(of: plain))
+        XCTAssertNotEqual(palette.identity, plain.identity)
+    }
+
     func testARunThatNamesItsFontGetsThatFamily() throws {
         prepareDesktopText()
         let type = try Typesetter(palette: Palette(file: nil, name: "light"), images: Images(icons: nil, media: nil))

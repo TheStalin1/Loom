@@ -145,7 +145,7 @@ struct TextQueries {
         guard let name = record["name"]?.asString else { return font }
         var fields = font.fields ?? [:]
         fields["name"] = nil
-        if ["mono", "menlo", "courier"].contains(where: name.lowercased().contains) { (fields["monospaced"], fields["design"]) = (.bool(true), nil) }
+        if LoomThemeFonts.isFixedPitch(name) { (fields["monospaced"], fields["design"]) = (.bool(true), nil) }
         return .record(fields)
     }
 

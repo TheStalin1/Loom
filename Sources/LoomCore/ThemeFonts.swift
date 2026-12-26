@@ -32,6 +32,8 @@ public enum LoomThemeFonts {
         return font
     }
 
+    public static func isFixedPitch(_ name: String) -> Bool { ["mono", "menlo", "courier"].contains(where: name.lowercased().contains) }
+
     public static func faceName<Weight: Comparable>(_ family: String, styles: [(Weight, String)], weight: Weight, italic: Bool) -> String {
         let face = styles.last(where: { $0.0 <= weight })?.1 ?? "Regular"
         let suffix = italic ? (face == "Regular" ? "" : face) + "Italic" : face

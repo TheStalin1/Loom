@@ -1,16 +1,5 @@
 import Foundation
 
-enum LoomFontFallback {
-    static func monospaced<Face>(
-        bold: Bool,
-        named: (String) -> Face?,
-        fixedPitch: @autoclosure () -> Face?,
-        system: @autoclosure () -> Face
-    ) -> Face {
-        named(bold ? "Menlo-Bold" : "Menlo-Regular") ?? fixedPitch() ?? system()
-    }
-}
-
 extension LoomFontWeight {
     private typealias Step = (name: String, weight: LoomFontWeight, number: Double)
     private static let steps: [Step] = [

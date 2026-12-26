@@ -11,7 +11,7 @@ extension Palette {
     public init(_ theme: LoomTheme) throws {
         try self.init(file: nil, name: theme.isDark ? "Night" : "Day")
         adopt(theme.colors.compactMapValues(Ink.init), fonts: theme.fontSizes)
-        write(in: theme.fontFamily?.id ?? "") { source, size, weight in
+        write(in: theme.fontFamily?.id ?? "", nativeFonts: theme.nativeFonts.mapValues(FontSpec.init)) { source, size, weight in
             guard let family = source == .host ? .current : theme.fontFamily, family != .system else { return nil }
             return FontSpec(family.font(size, weight: weight))
         }

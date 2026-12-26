@@ -134,7 +134,8 @@ public extension LoomFont {
 
     static func named(_ name: String, size: CGFloat) -> LoomFont? {
         let face = LoomFontFace(name: name)
-        return source?.metrics(of: face, size: size).map { LoomFont(face: face, size: size, metrics: $0) }
+        if let metrics = source?.metrics(of: face, size: size) { return LoomFont(face: face, size: size, metrics: metrics) }
+        return LoomThemeFonts.isFixedPitch(name) ? monospacedSystemFont(ofSize: size, weight: name.contains("Bold") ? .bold : .regular) : nil
     }
 
     static func register(_ file: URL) { source?.register(file) }
