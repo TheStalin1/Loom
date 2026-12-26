@@ -175,6 +175,7 @@ public enum LoomPortableCheck {
         registry: LoomLibraries,
         trust: LoomTrust = .app,
         theme: LoomThemeVocabulary? = nil,
+        performanceChecks: Bool = true,
         localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil,
         warnings: ((CompileError) -> Void)? = nil
     ) throws -> Document {
@@ -190,7 +191,7 @@ public enum LoomPortableCheck {
             modules: LoomModules.fileResolver(root: LoomScreenBuild.moduleRoot(from: resolvedFolder)),
             sourceID: resolvedFolder.appendingPathComponent(file.lastPathComponent).path,
             theme: theme,
-            performanceChecks: true,
+            performanceChecks: performanceChecks,
             warnings: warnings,
             localizationReferences: localizationReferences
         )

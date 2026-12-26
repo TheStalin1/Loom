@@ -84,16 +84,10 @@ public final class LoomDeveloperTools {
 
     func compile(_ file: URL, source: String? = nil, registry: LoomLibraries? = nil, localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil,
                  warnings: ((CompileError) -> Void)? = nil) throws -> Document {
-        let text = try source ?? String(contentsOf: file, encoding: .utf8)
-        let folder = file.deletingLastPathComponent()
-        let resolvedFolder = folder.standardizedFileURL.resolvingSymlinksInPath()
-        let document = try LoomCompiler.compile(text, prelude: prelude.get(), libraries: registry ?? self.registry, trust: trust,
-                                                resources: LoomSVG.fileResolver(base: folder),
-                                                modules: LoomModules.fileResolver(root: LoomScreenBuild.moduleRoot(from: resolvedFolder)),
-                                                sourceID: resolvedFolder.appendingPathComponent(file.lastPathComponent).path,
-                                                theme: themeVocabulary, warnings: warnings, localizationReferences: localizationReferences)
-        document.symbols?.assignRootFile(file.lastPathComponent, directories: [folder.path, resolvedFolder.path])
-        return document
+        try LoomPortableCheck.compileScreen(
+            file, source: source, prelude: prelude.get(), registry: registry ?? self.registry, trust: trust,
+            theme: themeVocabulary, performanceChecks: false, localizationReferences: localizationReferences, warnings: warnings
+        )
     }
 
     func makeSession(_ document: Document, scenario: LoomScenario, registry: LoomLibraries? = nil,
