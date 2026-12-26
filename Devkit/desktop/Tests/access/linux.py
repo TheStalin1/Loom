@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
 
 import gi
 
@@ -51,35 +52,42 @@ def walk(node):
             yield from walk(child)
 
 
+def stop(process):
+    process.kill()
+    process.wait(timeout=5)
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: linux.py LoomDesktop-folder")
     if "LOOM_ACCESS_BUS" not in os.environ:
         os.execvpe("dbus-run-session", ["dbus-run-session", "--", sys.executable, *sys.argv], os.environ | {"LOOM_ACCESS_BUS": "1"})
     app = pathlib.Path(sys.argv[1]).resolve()
-    runtime = pathlib.Path(tempfile.mkdtemp())
-    (runtime / "sway").write_text("output HEADLESS-1 resolution 800x600\n")
-    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "SWAYSOCK")}
-    env |= {"XDG_RUNTIME_DIR": str(runtime), "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman", "WLR_LIBINPUT_NO_DEVICES": "1"}
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile() as log, ExitStack() as started:
+        runtime = pathlib.Path(folder)
+        (runtime / "sway").write_text("output HEADLESS-1 resolution 800x600\n")
+        env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "SWAYSOCK")}
+        env |= {"XDG_RUNTIME_DIR": str(runtime), "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman", "WLR_LIBINPUT_NO_DEVICES": "1"}
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 
-    def turn(name, on):
-        bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties", "Set",
-                      GLib.Variant("(ssv)", ("org.a11y.Status", name, GLib.Variant("b", on))), None, 0, -1, None)
+        def turn(name, on):
+            bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties", "Set",
+                          GLib.Variant("(ssv)", ("org.a11y.Status", name, GLib.Variant("b", on))), None, 0, -1, None)
 
-    def workspace(number):
-        socket = next(runtime.glob("sway-ipc.*.sock"))
-        subprocess.run(["swaymsg", "-s", str(socket), "workspace", str(number)], env=env, stdout=subprocess.DEVNULL, check=True)
+        def workspace(number):
+            socket = next(runtime.glob("sway-ipc.*.sock"))
+            subprocess.run(["swaymsg", "-s", str(socket), "workspace", str(number)], env=env, stdout=subprocess.DEVNULL, check=True)
 
-    turn("ScreenReaderEnabled", False)
-    turn("IsEnabled", True)
-    Atspi.init()
-    with tempfile.TemporaryFile() as log:
+        turn("ScreenReaderEnabled", False)
+        turn("IsEnabled", True)
+        Atspi.init()
         sway = subprocess.Popen(["sway", "-c", str(runtime / "sway")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        started.callback(stop, sway)
         wait(lambda: (runtime / "wayland-1").exists(), "sway")
         seat = Wayland(str(runtime / "wayland-1"))
         loom = subprocess.Popen([app / "LoomDesktop", pathlib.Path(__file__).with_name("access.loom")], env=env | {"WAYLAND_DISPLAY": "wayland-1"},
                                 stdout=log, stderr=log)
+        started.callback(stop, loom)
         try:
             check(loom, seat, lambda on: turn("ScreenReaderEnabled", on), workspace)
             seat.roundtrip()
@@ -87,10 +95,6 @@ def main():
             log.seek(0)
             sys.stderr.write(log.read().decode(errors="replace")[-2000:])
             raise
-        finally:
-            for process in (loom, sway):
-                process.kill()
-                process.wait()
 
 
 def check(loom, seat, screen_reader, workspace):
