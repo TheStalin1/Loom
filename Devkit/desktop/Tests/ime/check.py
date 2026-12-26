@@ -118,13 +118,13 @@ def replay(app):
             found = (last[2], int(last[3]), int(last[4]), int(last[6]))
             failed |= found != (text, start, end, depth)
             print("same" if found == (text, start, end, depth) else "DIFFERENT", name, *found)
-        steps = ["tab", "ab", "enter", "ab", "enter", "ab", "up", "1", "home", "2", "end", "3", "up", "4", "home", "down", "5", "shift-end", "6"]
-        keys = {"tab", "enter", "up", "down", "home", "end", "shift-end"}
+        steps = ["tab", "ab", "shift-enter", "ab", "shift-enter", "ab", "up", "1", "home", "2", "end", "3", "up", "4", "home", "down", "5", "shift-end", "6"]
+        keys = {"tab", "shift-enter", "up", "down", "home", "end", "shift-end"}
         found = draw(["--click", "200,133", *[part for step in steps for part in ("--key" if step in keys else "--type", step)]], 1)[-1][2]
         moved = found == r'"ab4\n56\nab"'
         failed |= not moved
         print("same" if moved else "DIFFERENT", "multiline caret keys", found)
-        rows = [step for number in "2345678" for step in ("--key", "enter", "--type", number)]
+        rows = [step for number in "2345678" for step in ("--key", "shift-enter", "--type", number)]
         found = draw(["--click", "200,133", "--key", "tab", "--type", "1", *rows, "--key", "up", "--key", "home", "--type", "!"], 1)[-1][2]
         moved = found == r'"1\n2\n3\n4\n5\n6\n!7\n8"'
         failed |= not moved
