@@ -11031,3 +11031,54 @@ fn a_field_takes_its_inset_and_its_side_from_the_app() {
         assert!(page.step(&[], &[], Surface { fields: FieldHost { text_field_inset: f64::NAN, ..FieldHost::PLAIN }, ..base }, &mut Room).is_err());
     }
 }
+
+#[test]
+fn software_chart_draws_the_prepared_plot_and_labels() {
+    use loom_render::{
+        bindings::Prepared, list::{Surface as Target, TextLine}, scene_drawing::SceneDrawing,
+        software::{GlyphMask, GlyphSource, PaintError, paint_with_text}, step_fills::{Label, StepFills},
+    };
+    use loom_runtime::page::{Page, Surface};
+
+    struct Glyph;
+    impl GlyphSource for Glyph {
+        fn masks(&self, line: TextLine, scale: f32, draw: &mut dyn FnMut(GlyphMask<'_>) -> Result<(), PaintError>) -> Result<(), PaintError> {
+            assert_eq!(line.block, 7);
+            draw(GlyphMask {
+                origin: [(line.x * scale) as i32, (line.baseline * scale) as i32],
+                width: 1, coverage: &[255], rgba: [0., 0., 0., 1.],
+            })
+        }
+    }
+
+    for kind in ["area", "bars"] {
+        let bytes = compiled(&format!(r#"Chart(type: .{kind}, series: [["id": "visits", "values": [9, 3, 5]]], x: [1, 2, 3])"#));
+        for scale in [1., 2.] {
+            let frame = Frame { width: 200., height: 160., ..Frame::default() };
+            let surface = Surface {
+                viewport: Size { width: frame.width, height: frame.height },
+                grid: Grid { factor: 1., backing: scale }, ..Surface::default()
+            };
+            let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+            let snap = page.snapshot().unwrap();
+            let scene = snap.display.drawing().unwrap();
+            let [cmd] = scene.commands.as_slice() else { panic!("expected isolated Chart") };
+            let src = cmd.chart(snap.session, snap.layout).unwrap().unwrap();
+            let drawing = StepFills::step_chart(&src, &snap, frame, |_, _, _|
+                Ok(Label { block: 7, width: 8., height: 12., ascent: 9. })
+            ).unwrap().unwrap();
+            let steps = [(cmd.instance, drawing)];
+            let bindings = Prepared { steps: &steps, ..Default::default() };
+            let prepared = steps[0].1.list();
+            assert!(!prepared.text.is_empty());
+            assert!(prepared.dashes.is_empty());
+            let software = SceneDrawing::new(scene, frame, &bindings, snap.display).unwrap();
+            let runtime = RuntimeFrame { display: &software.content, resources: &bindings };
+            let target = Target { width: 200., height: 160., scale: scale as f32, effects: true };
+            let reference = paint_with_text(target, prepared, runtime, &Glyph).unwrap();
+            assert!(reference.bgra().iter().any(|&v| v != 0));
+            let actual = paint_with_text(target, software.list(), runtime, &Glyph).unwrap();
+            assert_eq!(actual.bgra(), reference.bgra(), "{kind} at {scale}x");
+        }
+    }
+}
