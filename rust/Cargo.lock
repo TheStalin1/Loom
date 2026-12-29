@@ -101,6 +101,7 @@ dependencies = [
  "loom-game",
  "loom-numbers",
  "loom-regex",
+ "loom-runtime",
  "loom-shader-program",
  "loom-sorting",
  "loom-strings",
